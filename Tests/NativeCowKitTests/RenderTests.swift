@@ -13,7 +13,7 @@ struct Render {
         ("3-disconnected", .previewDisconnected), ("4-daemon-down", .previewDaemonDown),
         ("5-locked", .previewLocked), ("6-reauth", .previewReauth), ("7-paused", .previewPaused),
         ("8-all-controls", .previewAllControls),
-        ("9-override-active", .previewLocked.with { $0.override = Override(isSet: true, endsInSecs: 600) })
+        ("9-override-active", .previewLocked.with { $0.override = Override(isSet: true, endsAt: Date(timeIntervalSinceNow: 600)) })
     ]
 
     @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])

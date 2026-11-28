@@ -92,26 +92,25 @@ struct StateRules {
 
     @Test
     func activeOverrideUnlocksTheSwitch() {
-        let state = WarpState.previewLocked.with { $0.override = Override(isSet: true, endsInSecs: 600) }
+        let state = WarpState.previewLocked.with { $0.override = .running }
         #expect(state.toggleEnabled)
-        #expect(state.banner == .override(endsInSecs: 600))
+        #expect(state.banner == .override(endsAt: Override.later))
     }
 
     @Test
     func aRunningOverrideIsShownEvenIfTheSwitchReadsAsFree() {
-        let state = WarpState.previewConnected.with { $0.override = Override(isSet: true, endsInSecs: 600) }
-        #expect(state.banner == .override(endsInSecs: 600))
+        let state = WarpState.previewConnected.with { $0.override = .running }
+        #expect(state.banner == .override(endsAt: Override.later))
     }
 
     /// Having switched off thanks to an override, the user still sees how long it lasts.
     @Test
     func aRunningOverrideIsShownWhateverTheTunnelDoes() {
-        let running = Override(isSet: true, endsInSecs: 600)
         for state in [WarpState.previewDisconnected, .previewConnecting, .previewPaused] {
-            #expect(state.with { $0.override = running }.banner == .override(endsInSecs: 600))
+            #expect(state.with { $0.override = .running }.banner == .override(endsAt: Override.later))
         }
-        #expect(WarpState.previewDaemonDown.with { $0.override = running }.banner == .daemonDown)
-        #expect(WarpState.previewReauth.with { $0.override = running }.banner == .reauth)
+        #expect(WarpState.previewDaemonDown.with { $0.override = .running }.banner == .daemonDown)
+        #expect(WarpState.previewReauth.with { $0.override = .running }.banner == .reauth)
     }
 
     @Test
@@ -123,6 +122,13 @@ struct StateRules {
         state.pendingNetworkID = "2"
         #expect(state.selectedMode == "warp")
         #expect(state.selectedNetworkID == "2")
+    }
+
+    @Test
+    func anOverrideWithNoKnownEndIsStillShown() {
+        let state = WarpState.previewLocked.with { $0.override = Override(isSet: true, endsAt: nil) }
+        #expect(state.banner == .override(endsAt: nil))
+        #expect(state.toggleEnabled)
     }
 
     @Test
@@ -161,7 +167,7 @@ struct StateRules {
         let state = WarpState.previewConnected.with { $0.policy = Policy() }
         #expect(!state.toggleEnabled)
         #expect(state.banner == nil)
-        #expect(state.with { $0.override = Override(isSet: true, endsInSecs: 60) }.toggleEnabled)
+        #expect(state.with { $0.override = .running }.toggleEnabled)
     }
 
     @Test(arguments: [WarpState.previewDaemonDown, .previewReauth])

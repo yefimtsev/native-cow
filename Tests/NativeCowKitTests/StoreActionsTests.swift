@@ -111,6 +111,22 @@ struct Actions {
         #expect(daemon.count(of: .policy) == 1, "one round of reads for the whole queue")
     }
 
+    /// The network picker goes the same way as the mode picker: shown at once, confirmed by a read.
+    @Test
+    func aNetworkChoiceIsShownAtOnceAndThenConfirmed() async {
+        let store = store(.previewAllControls)
+        daemon.virtualNetworks = WarpState.previewAllControls.vnets
+        daemon.slow = [.setVirtualNetwork(id: "2")]
+        store.setVirtualNetwork(id: "2")
+        #expect(store.state.selectedNetworkID == "2")
+        #expect(store.state.vnets?.activeID == "1", "and is not passed off as the daemon's word")
+
+        await eventually("the daemon has confirmed it") { store.state.vnets?.activeID == "2" }
+        #expect(store.state.pendingNetworkID == nil)
+        store.setVirtualNetwork(id: "1")
+        await eventually("the way back is sent too") { daemon.sent.count == 2 }
+    }
+
     /// Even when nothing can be read afterwards, a refused choice does not stay on screen as if it held.
     @Test
     func aRefusedChoiceGoesBackToWhatTheDaemonLastSaid() async {

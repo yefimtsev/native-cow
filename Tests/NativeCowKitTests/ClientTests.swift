@@ -48,7 +48,7 @@ struct TalkingToWarpCLI {
         #expect(try await client.registration().organization == "acme")
         #expect(try await client.policy().operationMode == "tunnel_only")
         #expect(try await client.virtualNetworks().networks.count == 1)
-        #expect(try await client.override() == Override(isSet: false, endsInSecs: 0))
+        #expect(try await client.override() == Override())
         #expect(cli.asked.count == 5)
     }
 

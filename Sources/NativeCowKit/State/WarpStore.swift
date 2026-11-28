@@ -31,6 +31,7 @@ final class WarpStore: ObservableObject {
     private var commandTask: Task<Void, Never>?
     private var pendingCommands: [WarpClient.Command] = []
     private var closeTask: Task<Void, Never>?
+    private var overrideTask: Task<Void, Never>?
     private var signInAttempt: SignInAttempt?
     private var isStopped = false
     /// Moves on whenever something happens that a round of reads already under way cannot have
@@ -68,6 +69,7 @@ final class WarpStore: ObservableObject {
         refreshTask?.cancel()
         commandTask?.cancel()
         closeTask?.cancel()
+        overrideTask?.cancel()
     }
 
     // MARK: Following the daemon
@@ -100,7 +102,7 @@ final class WarpStore: ObservableObject {
     /// nothing more: `start()`, `refresh()` and every action do nothing after this.
     func stop() {
         isStopped = true
-        for task in [streamTask, refreshTask, commandTask, closeTask] {
+        for task in [streamTask, refreshTask, commandTask, closeTask, overrideTask] {
             task?.cancel()
         }
         pendingCommands.removeAll()
@@ -190,6 +192,9 @@ final class WarpStore: ObservableObject {
             // What it allowed is not known to still hold when it comes back.
             $0.policy?.switchLock = .unknown
             $0.override = nil
+            // Nor is a choice it never confirmed: the round that would have settled it is dropped.
+            $0.pendingMode = nil
+            $0.pendingNetworkID = nil
         }
         tunnelLost()
     }
@@ -211,8 +216,24 @@ final class WarpStore: ObservableObject {
         if next.phase != state.phase {
             lastError = nil
         }
+        if next.override != state.override {
+            expectEnd(of: next.override)
+        }
         if next != state {
             state = next
+        }
+    }
+
+    /// An override runs out on its own, and no status says so. Its end was noted when the daemon
+    /// reported it, so the switch is locked again on time without asking the daemon.
+    private func expectEnd(of override: Override?) {
+        overrideTask?.cancel()
+        guard let end = override?.endsAt else { return }
+        overrideTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
+            if !Task.isCancelled {
+                self?.update { $0.override = nil }
+            }
         }
     }
 
@@ -226,13 +247,13 @@ final class WarpStore: ObservableObject {
     /// back sends both commands. It stays on screen until a round of reads that started after the
     /// last command says what the daemon made of it.
     func setMode(_ mode: OperationMode) {
-        guard mode.rawValue != state.selectedMode else { return }
+        guard !isStopped, mode.rawValue != state.selectedMode else { return }
         update { $0.pendingMode = mode.rawValue }
         perform(.setMode(mode))
     }
 
     func setVirtualNetwork(id: String) {
-        guard id != state.selectedNetworkID else { return }
+        guard !isStopped, id != state.selectedNetworkID else { return }
         update { $0.pendingNetworkID = id }
         perform(.setVirtualNetwork(id: id))
     }

@@ -33,7 +33,7 @@ enum WarpParser {
             loss: json["estimated_loss"] as? Double,
             // "MASQUE (HTTPS via UDP)" -> "MASQUE"
             protocolName: (json["protocol"] as? String)?.components(separatedBy: " (").first,
-            postQuantum: tls?["post_quantum_enabled"] as? Bool ?? false,
+            postQuantum: boolean(tls?["post_quantum_enabled"])?.boolValue ?? false,
             endpoint: json["v4_endpoint"] as? String,
             bytesSent: json["bytes_sent"] as? Int,
             bytesReceived: json["bytes_received"] as? Int,
@@ -53,8 +53,8 @@ enum WarpParser {
         let settings = try object(data)["settings"] as? [String: Any] ?? [:]
         return Policy(
             switchLock: boolean(settings["switch_locked"]).map { $0.boolValue ? .locked : .unlocked } ?? .unknown,
-            allowModeSwitch: settings["allow_mode_switch"] as? Bool ?? false,
-            allowedToLeave: settings["allowed_to_leave"] as? Bool ?? false,
+            allowModeSwitch: boolean(settings["allow_mode_switch"])?.boolValue ?? false,
+            allowedToLeave: boolean(settings["allowed_to_leave"])?.boolValue ?? false,
             operationMode: settings["operation_mode"] as? String,
             organization: settings["organization"] as? String,
             splitTunnelMode: settings["split_tunnel_mode"] as? String,
@@ -72,9 +72,12 @@ enum WarpParser {
         return VirtualNetworks(activeID: json["active_vnet_id"] as? String, networks: networks)
     }
 
-    static func override(_ data: Data) throws -> Override {
+    /// `now` is when the reply was read: `ends_in_secs` counts from there.
+    static func override(_ data: Data, now: Date = Date()) throws -> Override {
         let json = try object(data)
-        return Override(isSet: boolean(json["set"])?.boolValue ?? false, endsInSecs: json["ends_in_secs"] as? Int ?? 0)
+        guard boolean(json["set"])?.boolValue == true else { return Override() }
+        let secondsLeft = json["ends_in_secs"] as? Int
+        return Override(isSet: true, endsAt: secondsLeft.map { now.addingTimeInterval(TimeInterval($0)) })
     }
 
     /// A failed command prints `{"code": …, "error": "…"}` on stderr.
@@ -82,8 +85,8 @@ enum WarpParser {
         (try? object(data))?["error"] as? String
     }
 
-    /// `as? Bool` also takes the numbers 0 and 1, and 0 would read as "you may turn it off".
-    /// What decides whether the switch is free has to be an actual JSON boolean.
+    /// `as? Bool` also takes the numbers 0 and 1, and for the lock 0 would read as "you may turn
+    /// it off". A flag has to be an actual JSON boolean; anything else is no answer.
     private static func boolean(_ value: Any?) -> NSNumber? {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
         return number

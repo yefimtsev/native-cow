@@ -22,7 +22,7 @@ struct WarpState: Equatable, Sendable {
     enum Banner: Equatable, Sendable {
         case daemonDown
         case reauth
-        case override(endsInSecs: Int)
+        case override(endsAt: Date?)
         case locked
         case paused
         case connecting(canCancel: Bool)
@@ -51,7 +51,7 @@ struct WarpState: Equatable, Sendable {
         case .reauthRequired: .reauth
         // A running override is why the switch is free and for how long: worth seeing in any phase,
         // whatever the daemon reports for the lock meanwhile.
-        case _ where override?.isSet == true: .override(endsInSecs: override?.endsInSecs ?? 0)
+        case _ where overrideActive: .override(endsAt: override?.endsAt)
         case .connected where isLocked: .locked
         case .paused: .paused
         case .connecting: .connecting(canCancel: canTurnOff)

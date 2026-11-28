@@ -148,10 +148,11 @@ Not built yet:
 ## 8. Data Flow (No Polling)
 
 - **Continuous stream:** Single managed `Process` running `warp-cli -l -j status` (auto-restarted with backoff if the daemon restarts). Drives the menu bar icon, state machine, and notifications.
-- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, when the status stream transitions and after every command. One round of reads runs at a time; requests that arrive meanwhile share one follow-up round. A status is shown as soon as it arrives, without waiting for the reads.
+- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, on every status from the stream, and once when the command queue empties. One round of reads runs at a time; requests that arrive meanwhile share one follow-up round. A status is shown as soon as it arrives, without waiting for the reads.
 - **Stale answers:** a round of reads is dropped whole if, while it ran, the tunnel stopped being up, the daemon went away or a command finished, or if a command is still running or waiting when it returns. Another round always follows: every status asks for one, and so does the command queue when it empties.
 - **After a daemon restart** the lock and the override are unknown until read again.
-- **Commands** run one at a time, in the order they were asked for.
+- **Commands** run one at a time, in the order they were asked for. The one exception: a command that ran past its deadline and ignores SIGTERM may still be alive for the 2 s before SIGKILL while the next one starts.
+- **Override countdown:** `override show` reports seconds left. They are turned into a moment when the reply is read; the banner counts down from it and the switch is locked again when it passes, without asking the daemon.
 - **Bounded:** every `warp-cli` call other than the stream has 10 s to exit and close its output. A call that runs over, or whose task is cancelled, gets SIGTERM, and SIGKILL if it is still running 2 s later.
 - **Errors:** the message of a failed command stays under the header until a command succeeds or the phase changes, including to "Daemon Stopped". An action that could not leave the popover (the official app is not installed) keeps it open so the message is seen.
 - **Resilient decoding:** All JSON decoding lives in one parser module tested against recorded fixtures; unknown fields and enum cases degrade gracefully rather than crashing or blanking the UI.

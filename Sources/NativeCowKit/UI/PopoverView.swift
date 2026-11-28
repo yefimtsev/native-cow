@@ -94,8 +94,11 @@ struct PopoverView: View {
                     Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
                 }
             }
-        case let .override(endsInSecs):
-            card("Override active, ends in \(Self.duration(endsInSecs))", symbol: "lock.open.fill", tint: .secondary)
+        case let .override(endsAt?):
+            // A relative date counts down on its own; the daemon is not asked again for it.
+            card("Override active, ends in \(Text(endsAt, style: .relative))", symbol: "lock.open.fill", tint: .secondary)
+        case .override(nil):
+            card("Override active", symbol: "lock.open.fill", tint: .secondary)
         case .locked:
             // The override code is entered in the official app: warp-cli takes it only as an
             // argument, which any local user can read from the process list.
@@ -119,7 +122,8 @@ struct PopoverView: View {
     /// A tinted card: what is wrong, then what the user can do about it. Without actions it is one line:
     /// a stack leaves no gap for content that is not there.
     private func card(
-        _ text: String, symbol: String, tint: Color, @ViewBuilder actions: () -> some View = { EmptyView() }
+        _ text: LocalizedStringKey, symbol: String, tint: Color,
+        @ViewBuilder actions: () -> some View = { EmptyView() }
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {

@@ -179,6 +179,12 @@ extension WarpStore.Timing {
     )
 }
 
+extension Override {
+    /// A moment far enough away that no test sees it pass.
+    static let later = Date(timeIntervalSinceNow: 3600)
+    static let running = Override(isSet: true, endsAt: later)
+}
+
 extension WarpStatus {
     static let connected = WarpStatus(connection: .connected, reason: "NetworkHealthy")
     static let connecting = WarpStatus(connection: .connecting, reason: "EstablishingConnection")

@@ -66,7 +66,9 @@ struct VirtualNetworks: Equatable, Sendable {
 
 struct Override: Equatable, Sendable {
     var isSet = false
-    var endsInSecs = 0
+    /// When it runs out. The daemon reports seconds left; they become a moment as the reply is
+    /// read, so the app can count down and give the switch back without asking again.
+    var endsAt: Date?
 }
 
 // shortcut: assumes `operation_mode` in `settings list` uses these same tokens; only "tunnel_only" was

@@ -69,7 +69,7 @@ struct RecordedFixtures {
 
     @Test
     func override() throws {
-        #expect(try WarpParser.override(fixture("override-show")) == Override(isSet: false, endsInSecs: 0))
+        #expect(try WarpParser.override(fixture("override-show")) == Override())
     }
 }
 
@@ -116,8 +116,17 @@ struct ParserTolerance {
         // Foundation would read the number 0 as `false`, which here means "you may turn it off".
         #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":0}}"#)).switchLock == .unknown)
         // An override frees the switch too, so the same goes for it.
-        #expect(try WarpParser.override(json(#"{"set":1,"ends_in_secs":60}"#)).isSet == false)
-        #expect(try WarpParser.override(json(#"{"set":true,"ends_in_secs":60}"#)).isSet)
+        #expect(try WarpParser.override(json(#"{"set":1,"ends_in_secs":60}"#)) == Override())
+    }
+
+    /// The seconds left count from the moment the reply is read.
+    @Test
+    func anOverrideEndsThatManySecondsAfterItWasRead() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 1000)
+        let running = try WarpParser.override(json(#"{"set":true,"ends_in_secs":60}"#), now: now)
+        #expect(running == Override(isSet: true, endsAt: now.addingTimeInterval(60)))
+        #expect(try WarpParser.override(json(#"{"set":true}"#), now: now) == Override(isSet: true, endsAt: nil))
+        #expect(try WarpParser.override(json(#"{"set":false,"ends_in_secs":60}"#), now: now) == Override())
     }
 
     @Test

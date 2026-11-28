@@ -25,7 +25,7 @@ struct LosingTheDaemon {
     func aDaemonThatComesBackHasToSayAgainThatTheSwitchIsFree(_ lock: Policy.SwitchLock) async throws {
         let store = try await daemon.followingStore()
         daemon.policy?.switchLock = lock
-        daemon.override = Override(isSet: lock == .locked, endsInSecs: 600)
+        daemon.override = lock == .locked ? .running : Override()
         daemon.report(.connected)
         await eventually("the switch is free") { store.state.toggleEnabled }
 
@@ -76,6 +76,23 @@ struct LosingTheDaemon {
         await eventually("the new status is shown") { store.state.phase == .disconnected }
         watching.cancel()
         #expect(!phases.contains(.connected))
+    }
+
+    /// The round that would have settled the choice is dropped with the daemon.
+    @Test
+    func aChoiceTheDaemonNeverConfirmedIsGivenUpWhenItGoesAway() async throws {
+        let store = try await daemon.followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
+        daemon.report(.connected)
+        await eventually("the details are read") { store.state.policy != nil }
+        daemon.holdReads()
+        store.setMode(.warp)
+        await eventually("the command is sent") { daemon.sent == [.setMode(.warp)] }
+        #expect(store.state.pendingMode == "warp")
+
+        daemon.endStream()
+        await eventually("the daemon is marked gone") { store.state.phase == .daemonDown }
+        #expect(store.state.pendingMode == nil)
+        daemon.releaseReads()
     }
 
     @Test
@@ -136,6 +153,10 @@ struct LosingTheDaemon {
         store.stop()
         store.retry()
         store.setConnected(false)
+        store.setMode(.warp)
+        store.setVirtualNetwork(id: "2")
+        #expect(store.state.pendingMode == nil, "a choice with no command behind it is not shown")
+        #expect(store.state.pendingNetworkID == nil)
         await store.refresh()
         try await Task.sleep(for: .milliseconds(40))
 

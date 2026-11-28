@@ -123,6 +123,21 @@ struct FollowingTheDaemon {
         #expect(store.lastError == nil)
     }
 
+    /// No status says an override has run out, and the daemon is not asked again to find out.
+    @Test
+    func anOverrideThatRunsOutLocksTheSwitchAgain() async throws {
+        let store = try await daemon.followingStore()
+        daemon.policy?.switchLock = .locked
+        daemon.override = Override(isSet: true, endsAt: Date(timeIntervalSinceNow: 0.15))
+        daemon.report(.connected)
+        await eventually("the override frees the switch") { store.state.toggleEnabled }
+        let reads = daemon.reads.count
+
+        await eventually("the override has run out") { !store.state.toggleEnabled }
+        #expect(store.state.banner == .locked)
+        #expect(daemon.reads.count == reads)
+    }
+
     @Test
     func requestsDuringAReadShareOneFollowUpRead() async throws {
         let store = try await daemon.followingStore()
