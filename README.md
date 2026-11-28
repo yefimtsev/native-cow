@@ -48,8 +48,7 @@ The script restamps it and wraps it in an app bundle, which Launch at Login also
 SwiftFormat and SwiftLint are pinned in `mise.toml`.
 
 ```sh
-mise install                                              # once
-ln -s ../../Scripts/pre-commit.sh .git/hooks/pre-commit   # once per clone
+mise trust && mise run setup   # once per clone: the pinned tools and the pre-commit hook
 ```
 
 The hook formats the staged Swift files, lints the tree with `--strict` and runs the tests.

@@ -2,7 +2,7 @@
 
 # Pre-commit hook: formats the staged Swift files with the pinned SwiftFormat, lints the tree with the
 # pinned SwiftLint, then runs the tests. Install once per clone:
-#   ln -s ../../Scripts/pre-commit.sh .git/hooks/pre-commit
+#   mise run setup
 
 set -e
 cd "$(git rev-parse --show-toplevel)"
