@@ -52,7 +52,7 @@ struct RecordedFixtures {
     func policy() throws {
         let policy = try WarpParser.policy(fixture("settings-list"))
         #expect(policy == Policy(
-            switchLocked: false, allowModeSwitch: false, allowedToLeave: true,
+            switchLock: .unlocked, allowModeSwitch: false, allowedToLeave: true,
             operationMode: "tunnel_only", organization: "acme", splitTunnelMode: "include",
             splitTunnelIPCount: 2, splitTunnelHostCount: 0
         ))
@@ -96,12 +96,23 @@ struct ParserTolerance {
     @Test
     func emptyObjectParsesEverywhere() throws {
         let empty = json("{}")
-        #expect(try WarpParser.status(empty) == WarpStatus(connection: .unknown(""), reason: nil))
         #expect(try WarpParser.tunnelStats(empty) == TunnelStats())
         #expect(try WarpParser.registration(empty) == Registration())
         #expect(try WarpParser.policy(empty) == Policy())
         #expect(try WarpParser.virtualNetworks(empty) == VirtualNetworks())
         #expect(try WarpParser.override(empty) == Override())
+    }
+
+    /// An error object on the status stream must not pass for "the daemon is there and disconnected".
+    @Test(arguments: ["{}", #"{"code":"X","error":"no"}"#, #"{"status":7}"#])
+    func anObjectWithoutAStatusIsNotAStatus(_ text: String) {
+        #expect(throws: WarpParser.NotAStatus.self) { try WarpParser.status(json(text)) }
+    }
+
+    @Test
+    func aMissingLockIsUnknownNotUnlocked() throws {
+        #expect(try WarpParser.policy(json(#"{"settings":{}}"#)).switchLock == .unknown)
+        #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":true}}"#)).switchLock == .locked)
     }
 
     @Test

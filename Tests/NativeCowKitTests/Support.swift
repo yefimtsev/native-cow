@@ -38,6 +38,8 @@ final class FakeDaemon {
     var slow: Set<WarpClient.Command> = []
 
     private(set) var reads: [Read] = []
+    /// Commands in the order they reached the daemon, and in the order it finished them.
+    private(set) var received: [WarpClient.Command] = []
     private(set) var sent: [WarpClient.Command] = []
     private(set) var streamsOpened = 0
     private(set) var streamsClosed = 0
@@ -93,26 +95,27 @@ final class FakeDaemon {
                 }
                 return statuses
             },
-            tunnelStats: { [self] in try await answer(.tunnelStats) { self.tunnelStats } },
-            registration: { [self] in try await answer(.registration) { self.registration } },
-            policy: { [self] in try await answer(.policy) { self.policy } },
-            virtualNetworks: { [self] in try await answer(.virtualNetworks) { self.virtualNetworks } },
-            override: { [self] in try await answer(.override) { self.override } },
+            tunnelStats: { [self] in try await answer(.tunnelStats, tunnelStats) },
+            registration: { [self] in try await answer(.registration, registration) },
+            policy: { [self] in try await answer(.policy, policy) },
+            virtualNetworks: { [self] in try await answer(.virtualNetworks, virtualNetworks) },
+            override: { [self] in try await answer(.override, override) },
             send: { [self] command in try await run(command) }
         )
     }
 
-    /// The reply is looked up when the read finishes, so a held read answers with what is scripted by then.
-    private func answer<Value>(_ read: Read, _ reply: @MainActor () -> Value?) async throws -> Value {
+    /// A held read answers with what was true when it was asked, like a slow warp-cli would.
+    private func answer<Value>(_ read: Read, _ reply: Value?) async throws -> Value {
         reads.append(read)
         if holdingReads {
             await withCheckedContinuation { heldReads.append($0) }
         }
-        guard let value = reply() else { throw WarpClient.Failure(errorDescription: "no reply scripted") }
-        return value
+        guard let reply else { throw WarpClient.Failure(errorDescription: "no reply scripted") }
+        return reply
     }
 
     private func run(_ command: WarpClient.Command) async throws {
+        received.append(command)
         if slow.contains(command) {
             try? await Task.sleep(for: .milliseconds(30))
         }

@@ -70,6 +70,7 @@ struct TalkingToWarpCLI {
         cli.statusLines = [
             #"{"status":"Connecting","reason":"EstablishingConnection"}"#,
             "warp-cli: something that is not JSON",
+            #"{"code":"X","error":"an object that is not a status"}"#,
             #"{"status":"Connected","reason":"NetworkHealthy"}"#
         ]
         var statuses: [WarpStatus] = []
@@ -113,6 +114,11 @@ struct ExplainingAFailure {
     @Test
     func plainTextIsPassedOn() {
         #expect(message(exited(errorOutput: "error: unrecognized subcommand\n")) == "error: unrecognized subcommand")
+    }
+
+    @Test
+    func anEmptyLineOnStderrDoesNotHideWhatStdoutSaid() {
+        #expect(message(exited(output: "Daemon is busy\n", errorOutput: "\n")) == "Daemon is busy")
     }
 
     @Test

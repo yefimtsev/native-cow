@@ -16,7 +16,8 @@ final class WarpStore: ObservableObject {
     }
 
     @Published private(set) var state: WarpState
-    /// The message of the last action that failed, cleared by the next one that succeeds.
+    /// Why the last action failed. Cleared by the next action that succeeds and when the tunnel moves
+    /// to another phase: an error describes the situation it happened in.
     @Published private(set) var lastError: String?
 
     private let client: WarpClient
@@ -27,9 +28,12 @@ final class WarpStore: ObservableObject {
     private var streamTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
     private var refreshRequestedAgain = false
-    private var lastAction: Task<Void, Never>?
+    private var commandTask: Task<Void, Never>?
+    private var pendingCommands: [WarpClient.Command] = []
     private var closeTask: Task<Void, Never>?
     private var signInAttempt: SignInAttempt?
+    /// How many times the tunnel has gone down. Stats belong to the connection they were read on.
+    private var connectionsLost = 0
 
     /// A sign-in NativeCow started and has not seen finish.
     private struct SignInAttempt {
@@ -60,6 +64,7 @@ final class WarpStore: ObservableObject {
     deinit {
         streamTask?.cancel()
         refreshTask?.cancel()
+        commandTask?.cancel()
         closeTask?.cancel()
     }
 
@@ -82,19 +87,26 @@ final class WarpStore: ObservableObject {
                 }
                 // The stream ended: warp-cli exited or never started, so the daemon (or the binary) is gone.
                 self?.state.daemonAvailable = false
-                self?.state.stats = nil
+                self?.dropStats()
                 try? await Task.sleep(for: delay)
                 delay = min(delay * 2, timing.longestRetry)
             }
         }
     }
 
-    /// Cancelling the tasks ends the stream and any read in flight, which terminates their warp-cli.
+    /// Ends everything in flight: the stream, the reads and the running command, whose warp-cli are
+    /// terminated, and the commands still waiting, which are never sent.
     func stop() {
         streamTask?.cancel()
         streamTask = nil
         refreshTask?.cancel()
+        refreshTask = nil
+        refreshRequestedAgain = false
+        commandTask?.cancel()
+        commandTask = nil
+        pendingCommands.removeAll()
         closeTask?.cancel()
+        closeTask = nil
     }
 
     /// Reads the details and returns once the state is up to date with them.
@@ -114,6 +126,10 @@ final class WarpStore: ObservableObject {
             repeat {
                 self?.refreshRequestedAgain = false
                 await self?.readDetails()
+                // A stopped store has already given the slot away; it is not this task's to clear.
+                if Task.isCancelled {
+                    return
+                }
             } while self?.refreshRequestedAgain == true
             self?.refreshTask = nil
         }
@@ -121,6 +137,7 @@ final class WarpStore: ObservableObject {
 
     /// Each read is independent: a failed one keeps its previous value.
     private func readDetails() async {
+        let connection = connectionsLost
         async let policy = try? client.policy()
         async let registration = try? client.registration()
         async let vnets = try? client.virtualNetworks()
@@ -140,8 +157,9 @@ final class WarpStore: ObservableObject {
         if let override = await override {
             state.override = override
         }
-        // The status stream is not held up by this read, so the tunnel may have dropped meanwhile.
-        if let stats = await stats, isTunnelUp {
+        // The status stream is not held up by this read: if the tunnel dropped meanwhile, even to come
+        // straight back, these are the numbers of a connection that is gone.
+        if let stats = await stats, connection == connectionsLost {
             state.stats = stats
         }
     }
@@ -151,15 +169,24 @@ final class WarpStore: ObservableObject {
     }
 
     private func apply(_ status: WarpStatus) {
+        let phase = state.phase
         state.daemonAvailable = true
         state.status = status
         if isTunnelUp {
             finishSignIn()
         } else {
-            // Stale numbers must not outlive the connection.
-            state.stats = nil
+            dropStats()
+        }
+        if state.phase != phase {
+            lastError = nil
         }
         requestRefresh()
+    }
+
+    /// Stale numbers must not outlive the connection, nor arrive after it.
+    private func dropStats() {
+        state.stats = nil
+        connectionsLost += 1
     }
 
     // MARK: Actions
@@ -168,13 +195,17 @@ final class WarpStore: ObservableObject {
         perform(on ? .connect : .disconnect)
     }
 
+    /// A choice is shown at once and is what the next choice is compared with, so going there and
+    /// back sends both commands. The read after each command has the last word.
     func setMode(_ mode: OperationMode) {
         guard mode.rawValue != state.policy?.operationMode else { return }
+        state.policy?.operationMode = mode.rawValue
         perform(.setMode(mode))
     }
 
     func setVirtualNetwork(id: String) {
         guard id != state.vnets?.activeID else { return }
+        state.vnets?.activeID = id
         perform(.setVirtualNetwork(id: id))
     }
 
@@ -185,17 +216,30 @@ final class WarpStore: ObservableObject {
     /// Commands run one at a time, in the order they were asked for: a quick flip of the switch must
     /// end where the user left it.
     private func perform(_ command: WarpClient.Command) {
-        let previous = lastAction
-        lastAction = Task { [weak self, client] in
-            await previous?.value
-            do {
-                try await client.send(command)
-                self?.lastError = nil
-            } catch {
-                self?.lastError = error.localizedDescription
+        pendingCommands.append(command)
+        guard commandTask == nil else { return }
+        commandTask = Task { [weak self, client] in
+            while let command = self?.nextCommand() {
+                let failure: String?
+                do {
+                    try await client.send(command)
+                    failure = nil
+                } catch {
+                    failure = error.localizedDescription
+                }
+                // A stopped store has nothing to report to and nothing more to send.
+                if Task.isCancelled {
+                    return
+                }
+                self?.lastError = failure
+                self?.requestRefresh()
             }
-            self?.requestRefresh()
+            self?.commandTask = nil
         }
+    }
+
+    private func nextCommand() -> WarpClient.Command? {
+        pendingCommands.isEmpty ? nil : pendingCommands.removeFirst()
     }
 
     // MARK: Signing in
@@ -214,8 +258,10 @@ final class WarpStore: ObservableObject {
     }
 
     func openOfficialApp() {
-        // Opened by hand, it is the user's to close.
+        // Opened by hand, it is the user's to close, even if a close was already on its way.
         signInAttempt = nil
+        closeTask?.cancel()
+        closeTask = nil
         if !officialApp.open() {
             lastError = "Cloudflare WARP is not installed"
         }
@@ -227,6 +273,7 @@ final class WarpStore: ObservableObject {
         guard let attempt = signInAttempt else { return }
         signInAttempt = nil
         guard attempt.expires > .now, !attempt.officialAppWasRunning, closesOfficialApp() else { return }
+        closeTask?.cancel()
         closeTask = Task { [officialApp, timing] in
             try? await Task.sleep(for: timing.closeDelay)
             if !Task.isCancelled {

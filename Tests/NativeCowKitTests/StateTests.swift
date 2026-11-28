@@ -99,7 +99,7 @@ struct StateRules {
 
     @Test
     func lockOnlyShowsWhileConnected() {
-        let state = WarpState.previewDisconnected.with { $0.policy?.switchLocked = true }
+        let state = WarpState.previewDisconnected.with { $0.policy?.switchLock = .locked }
         #expect(state.banner == nil)
         #expect(state.toggleEnabled)
     }
@@ -115,7 +115,7 @@ struct StateRules {
 
     @Test
     func theLockAlsoHoldsWhileConnecting() {
-        let state = WarpState.previewConnecting.with { $0.policy?.switchLocked = true }
+        let state = WarpState.previewConnecting.with { $0.policy?.switchLock = .locked }
         #expect(!state.toggleEnabled)
         #expect(state.banner == .connecting(canCancel: false))
     }
@@ -125,6 +125,25 @@ struct StateRules {
         let state = WarpState.previewConnected.with { $0.policy = nil }
         #expect(!state.toggleEnabled)
         #expect(WarpState.previewConnecting.with { $0.policy = nil }.banner == .connecting(canCancel: false))
+    }
+
+    /// `{}` parses as a policy; it must not read as "the switch is free".
+    @Test
+    func aPolicyThatDoesNotMentionTheLockAllowsNothing() {
+        let state = WarpState.previewConnected.with { $0.policy = Policy() }
+        #expect(!state.toggleEnabled)
+        #expect(state.banner == nil)
+        #expect(state.with { $0.override = Override(isSet: true, endsInSecs: 60) }.toggleEnabled)
+    }
+
+    @Test(arguments: [WarpState.previewDaemonDown, .previewReauth])
+    func settingsWithNobodyToSendThemToAreHidden(_ unreachable: WarpState) {
+        let state = unreachable.with {
+            $0.policy?.allowModeSwitch = true
+            $0.vnets?.networks.append(VirtualNetwork(id: "2", name: "staging"))
+        }
+        #expect(!state.showsModePicker)
+        #expect(!state.showsVnetPicker)
     }
 
     @Test

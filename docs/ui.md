@@ -53,7 +53,7 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 
 1. **Header row (always visible):**
    - Left: status badge (the glyph on a semantic colour), concise state title, muted `<organization> · Zero Trust` subtitle.
-   - Right: native macOS `Toggle`. When `switch_locked == true` and connected or connecting, toggle stays **ON** and disabled. When daemon is down, toggle stays **OFF** and disabled. Until the first status has arrived the toggle is disabled, and turning off also waits for `settings list`: the lock is not known before that.
+   - Right: native macOS `Toggle`. When `switch_locked == true` and connected or connecting, toggle stays **ON** and disabled. When daemon is down, toggle stays **OFF** and disabled. Until the first status has arrived the toggle is disabled. Turning off also waits until `settings list` has reported `switch_locked: false` or an override is running: a reply without the key does not count as permission.
 2. **Contextual banner (conditional, at most one shown):**
    If multiple conditions apply simultaneously, highest priority wins:
    1. **Daemon not running / `warp-cli` missing** (destructive tint) — `Retry` + `Open Cloudflare WARP`.
@@ -68,6 +68,8 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
    - `Mode`: rendered only when `settings.allow_mode_switch == true`.
    - `Virtual Network`: rendered only when `vnet` returns more than one network.
    - When neither applies (the common `team` case), this section collapses completely — zero empty space.
+   - Both are hidden while the daemon is down or a sign-in is required: there is nobody to send the change to.
+   - A choice is shown at once; the read after the command corrects it if the daemon refused.
 5. **Footer:**
    - Inset divider, then two menu-style rows: `Settings…` (`⌘,`) and `Quit NativeCow` (`⌘Q`).
 6. **Look:**
@@ -147,7 +149,8 @@ Not built yet:
 - **Continuous stream:** Single managed `Process` running `warp-cli -l -j status` (auto-restarted with backoff if the daemon restarts). Drives the menu bar icon, state machine, and notifications.
 - **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, when the status stream transitions and after every command. One read runs at a time; requests that arrive meanwhile share one follow-up read. A status is shown as soon as it arrives, without waiting for the reads.
 - **Commands** run one at a time, in the order they were asked for.
-- **Bounded:** every `warp-cli` call other than the stream is terminated after 10 s.
+- **Bounded:** every `warp-cli` call other than the stream has 10 s to exit and close its output. A call that runs over, or whose task is cancelled, gets SIGTERM, and SIGKILL if it is still running 2 s later.
+- **Errors:** the message of a failed command stays under the header until a command succeeds or the tunnel changes phase.
 - **Resilient decoding:** All JSON decoding lives in one parser module tested against recorded fixtures; unknown fields and enum cases degrade gracefully rather than crashing or blanking the UI.
 
 ---

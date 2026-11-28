@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 @testable import NativeCowKit
 import Testing
@@ -73,6 +74,44 @@ struct FollowingTheDaemon {
         await read.value
 
         #expect(store.state.stats == nil)
+    }
+
+    @Test
+    func statsOfAnEarlierConnectionAreNeverShown() async throws {
+        let store = try await followingStore()
+        daemon.report(.connected)
+        await eventually("stats arrive") { store.state.stats != nil }
+
+        daemon.tunnelStats = TunnelStats(colo: "OLD")
+        daemon.holdReads()
+        let read = Task { await store.refresh() }
+        await eventually("a read of the old tunnel's stats is under way") { daemon.count(of: .tunnelStats) == 2 }
+        daemon.tunnelStats = TunnelStats(colo: "NEW")
+        var shown: [String?] = []
+        let watching = store.$state.sink { shown.append($0.stats?.colo) }
+        daemon.report(.disconnected)
+        daemon.report(WarpStatus(connection: .connected, reason: "Back"))
+        await eventually("the tunnel is back") { store.state.status?.reason == "Back" }
+        daemon.releaseReads()
+        await read.value
+        watching.cancel()
+
+        #expect(store.state.stats?.colo == "NEW")
+        #expect(!shown.contains("OLD"))
+    }
+
+    @Test
+    func anErrorDoesNotOutliveThePhaseItHappenedIn() async throws {
+        let store = try await followingStore()
+        daemon.report(.disconnected)
+        await eventually("the status is shown") { store.state.phase == .disconnected }
+        daemon.refusals = [.connect: "Not now"]
+        store.setConnected(true)
+        await eventually("the error is shown") { store.lastError == "Not now" }
+
+        daemon.report(.connected)
+        await eventually("the tunnel came up by itself") { store.state.phase == .connected }
+        #expect(store.lastError == nil)
     }
 
     @Test
@@ -190,6 +229,28 @@ struct Actions {
     }
 
     @Test
+    func goingToAnotherModeAndBackSendsBoth() async {
+        let store = store(.previewAllControls)
+        store.setMode(.warp)
+        #expect(store.state.policy?.operationMode == "warp", "the choice is shown at once")
+        store.setMode(.tunnelOnly)
+        await eventually("both are sent") { daemon.sent.count == 2 }
+        #expect(daemon.sent == [.setMode(.warp), .setMode(.tunnelOnly)])
+    }
+
+    @Test
+    func stoppingSendsNothingThatWasStillWaiting() async throws {
+        let store = store(.previewAllControls)
+        daemon.slow = [.connect]
+        store.setConnected(true)
+        store.setMode(.warp)
+        await eventually("the first command is running") { daemon.received == [.connect] }
+        store.stop()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(daemon.received == [.connect])
+    }
+
+    @Test
     func choosingWhatIsAlreadySetSendsNothing() async {
         let store = store(.previewAllControls)
         store.setMode(.tunnelOnly)
@@ -299,6 +360,19 @@ struct SigningIn {
         store.signIn()
         store.openOfficialApp()
         await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func openingTheOfficialAppByHandCallsOffACloseAlreadyOnItsWay() async throws {
+        var timing = WarpStore.Timing.instant
+        timing.closeDelay = .milliseconds(60)
+        let store = await followingStore(.previewReauth, timing: timing)
+        store.signIn()
+        daemon.report(.connected)
+        await eventually("the sign-in is over") { store.state.phase == .connected }
+        store.openOfficialApp()
+        try await Task.sleep(for: .milliseconds(150))
         #expect(officialApp.quits == 0)
     }
 

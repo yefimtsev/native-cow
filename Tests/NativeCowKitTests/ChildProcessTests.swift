@@ -2,21 +2,38 @@ import Foundation
 @testable import NativeCowKit
 import Testing
 
+/// Where a test script writes a process id (`echo $$ > "$1"`), so the test can see whether that
+/// process is still alive.
+struct PIDFile {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+
+    /// Nil until the script has written the whole number: the file exists, empty, a moment earlier.
+    var pid: pid_t? {
+        (try? String(contentsOfFile: path, encoding: .utf8)).flatMap {
+            pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    var processIsGone: Bool {
+        pid.map { kill($0, 0) != 0 } ?? false
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(atPath: path)
+    }
+}
+
 /// ChildProcess against real processes: small `/bin/sh` scripts standing in for warp-cli.
 @MainActor
 struct RunningACommand {
-    /// A script that records its process id in a file, so a test can see whether it is still alive.
-    private let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    private let pidFile = PIDFile()
 
-    private func sh(_ script: String, timeout: Duration = .seconds(10)) async throws -> Data {
-        try await ChildProcess.run(path: "/bin/sh", arguments: ["-c", script, "sh", pidFile], timeout: timeout)
-    }
-
-    private func recordedProcessIsGone() -> Bool {
-        guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8),
-              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        else { return false }
-        return kill(pid, 0) != 0
+    private func sh(
+        _ script: String, timeout: Duration = .seconds(10), killAfter grace: Duration = .seconds(2)
+    ) async throws -> Data {
+        try await ChildProcess.run(
+            path: "/bin/sh", arguments: ["-c", script, "sh", pidFile.path], timeout: timeout, killAfter: grace
+        )
     }
 
     @Test
@@ -39,19 +56,57 @@ struct RunningACommand {
 
     @Test
     func aCommandThatTakesTooLongIsStopped() async {
+        defer { pidFile.remove() }
         await #expect(throws: ChildProcess.Failure.timedOut) {
             try await sh(#"echo $$ > "$1"; exec sleep 30"#, timeout: .milliseconds(300))
         }
-        await eventually("the command is gone") { recordedProcessIsGone() }
+        await eventually("the command is gone") { pidFile.processIsGone }
+    }
+
+    /// The command exits at once, but something it started keeps its output open.
+    @Test
+    func theDeadlineAlsoCoversOutputSomeoneElseHoldsOpen() async {
+        defer { pidFile.remove() }
+        let started = ContinuousClock.now
+        await #expect(throws: ChildProcess.Failure.timedOut) {
+            try await sh(#"sleep 30 & echo $! > "$1""#, timeout: .milliseconds(300))
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+        if let leftover = pidFile.pid {
+            kill(leftover, SIGKILL)
+        }
+    }
+
+    @Test
+    func aCommandThatIgnoresBeingAskedToStopIsKilled() async {
+        defer { pidFile.remove() }
+        await #expect(throws: ChildProcess.Failure.timedOut) {
+            try await sh(
+                #"trap '' TERM; echo $$ > "$1"; while :; do sleep 1; done"#,
+                timeout: .milliseconds(300), killAfter: .milliseconds(100)
+            )
+        }
+        await eventually("the command is gone") { pidFile.processIsGone }
     }
 
     @Test
     func cancellingTheTaskStopsTheCommand() async {
+        defer { pidFile.remove() }
         let task = Task { try await sh(#"echo $$ > "$1"; exec sleep 30"#) }
-        await eventually("the command is running") { FileManager.default.fileExists(atPath: pidFile) }
+        await eventually("the command is running") { pidFile.pid != nil }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        await eventually("the command is gone") { recordedProcessIsGone() }
+        await eventually("the command is gone") { pidFile.processIsGone }
+    }
+
+    /// Nothing is even attempted: without the check the error would be the missing binary.
+    @Test
+    func aTaskAlreadyCancelledStartsNothing() async {
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await ChildProcess.run(path: "/nonexistent/warp-cli", arguments: [])
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
     }
 
     @Test
@@ -70,44 +125,52 @@ struct RunningACommand {
 
 @MainActor
 struct FollowingACommand {
-    private let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    private let pidFile = PIDFile()
 
-    private func lines(_ script: String) -> AsyncThrowingStream<String, Error> {
-        ChildProcess.lines(path: "/bin/sh", arguments: ["-c", script, "sh", pidFile])
+    private func lines(_ script: String, killAfter grace: Duration = .seconds(2)) -> AsyncThrowingStream<String, Error> {
+        ChildProcess.lines(path: "/bin/sh", arguments: ["-c", script, "sh", pidFile.path], killAfter: grace)
+    }
+
+    private func collected(_ script: String) async throws -> [String] {
+        var seen: [String] = []
+        for try await line in lines(script) {
+            seen.append(line)
+        }
+        return seen
     }
 
     @Test
     func linesArriveWholeHoweverTheyWereWritten() async throws {
-        var seen: [String] = []
-        for try await line in lines(#"printf 'one\ntw'; sleep 0.1; printf 'o\nthree\n'"#) {
-            seen.append(line)
-        }
-        #expect(seen == ["one", "two", "three"])
+        #expect(try await collected(#"printf 'one\ntw'; sleep 0.1; printf 'o\nthree\n'"#) == ["one", "two", "three"])
     }
 
     @Test
-    func theStreamEndsWhenTheCommandExits() async throws {
-        var count = 0
-        for try await _ in lines("echo only") {
-            count += 1
-        }
-        #expect(count == 1)
+    func aLastLineWithoutANewlineStillCounts() async throws {
+        #expect(try await collected(#"printf 'one\ntwo'"#) == ["one", "two"])
     }
 
     @Test
     func aListenerThatStopsListeningStopsTheCommand() async {
+        defer { pidFile.remove() }
         let lines = lines(#"echo $$ > "$1"; echo ready; exec sleep 30"#)
         let listener = Task {
             for try await _ in lines {}
         }
-        await eventually("the command is running") { FileManager.default.fileExists(atPath: pidFile) }
+        await eventually("the command is running") { pidFile.pid != nil }
         listener.cancel()
-        await eventually("the command is gone") {
-            guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8),
-                  let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            else { return false }
-            return kill(pid, 0) != 0
+        await eventually("the command is gone") { pidFile.processIsGone }
+    }
+
+    @Test
+    func aCommandThatIgnoresTheListenerLeavingIsKilled() async {
+        defer { pidFile.remove() }
+        let lines = lines(#"trap '' TERM; echo $$ > "$1"; while :; do sleep 1; done"#, killAfter: .milliseconds(100))
+        let listener = Task {
+            for try await _ in lines {}
         }
+        await eventually("the command is running") { pidFile.pid != nil }
+        listener.cancel()
+        await eventually("the command is gone") { pidFile.processIsGone }
     }
 
     @Test

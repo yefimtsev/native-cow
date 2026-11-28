@@ -38,7 +38,13 @@ struct Registration: Equatable, Sendable {
 /// The organization's settings the UI acts on. `always_on` is not here: it is the position of the
 /// switch (source `user_set`), which the status stream already reports.
 struct Policy: Equatable, Sendable {
-    var switchLocked = false
+    /// Whether the organization holds the switch on. Unknown until the daemon says so in as many
+    /// words: a reply that leaves the key out must not read as permission to turn the tunnel off.
+    enum SwitchLock: Equatable, Sendable {
+        case unknown, locked, unlocked
+    }
+
+    var switchLock = SwitchLock.unknown
     var allowModeSwitch = false
     var allowedToLeave = false
     var operationMode: String?

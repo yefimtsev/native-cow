@@ -91,20 +91,27 @@ struct WarpState: Equatable, Sendable {
     }
 
     var showsModePicker: Bool {
-        policy?.allowModeSwitch == true
+        canChangeSettings && policy?.allowModeSwitch == true
     }
 
     var showsVnetPicker: Bool {
-        (vnets?.networks.count ?? 0) > 1
+        canChangeSettings && (vnets?.networks.count ?? 0) > 1
     }
 
-    /// Turning the tunnel off is the organization's call, so it waits until the policy has been read.
+    /// The policy and the networks are kept while the daemon is away or signed out, but there is
+    /// nobody to send a change to, so their controls are hidden like any other that does not apply.
+    private var canChangeSettings: Bool {
+        phase != .daemonDown && phase != .reauthRequired
+    }
+
+    /// Turning the tunnel off is the organization's call: it waits until the daemon has said the
+    /// switch is free, or an override is running.
     private var canTurnOff: Bool {
-        policy != nil && (!isLocked || overrideActive)
+        policy?.switchLock == .unlocked || overrideActive
     }
 
     private var isLocked: Bool {
-        policy?.switchLocked == true
+        policy?.switchLock == .locked
     }
 
     private var overrideActive: Bool {
@@ -121,7 +128,7 @@ extension WarpState {
             endpoint: "192.0.2.1", bytesSent: 1_072_846, bytesReceived: 455_292, secsSinceHandshake: 42
         ),
         registration: Registration(accountType: "team", organization: "acme"),
-        policy: Policy(operationMode: "tunnel_only", organization: "acme"),
+        policy: Policy(switchLock: .unlocked, operationMode: "tunnel_only", organization: "acme"),
         vnets: VirtualNetworks(activeID: "1", networks: [VirtualNetwork(id: "1", name: "default")]),
         override: Override()
     )
@@ -138,7 +145,7 @@ extension WarpState {
 
     static let previewDaemonDown = previewDisconnected.with { $0.daemonAvailable = false }
 
-    static let previewLocked = previewConnected.with { $0.policy?.switchLocked = true }
+    static let previewLocked = previewConnected.with { $0.policy?.switchLock = .locked }
 
     static let previewReauth = previewDisconnected.with {
         $0.status = WarpStatus(connection: .disconnected, reason: "RegistrationMissing")

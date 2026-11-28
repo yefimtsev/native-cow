@@ -112,11 +112,12 @@ extension WarpClient.Failure {
             self.init(errorDescription: "warp-cli did not answer in time")
         case let .exited(status, output, errorOutput):
             // The daemon's own words when it gave any: JSON on stderr, in practice.
-            let raw = String(bytes: errorOutput.isEmpty ? output : errorOutput, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let text = [errorOutput, output]
+                .compactMap { String(bytes: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
             self.init(
                 errorDescription: WarpParser.errorMessage(errorOutput) ?? WarpParser.errorMessage(output)
-                    ?? (raw.isEmpty ? "warp-cli exited with status \(status)" : raw)
+                    ?? text ?? "warp-cli exited with status \(status)"
             )
         }
     }

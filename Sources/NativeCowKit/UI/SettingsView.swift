@@ -38,7 +38,7 @@ struct SettingsView: View {
                 row("Name", state.organization)
                 row("Account", state.registration.map { $0.isTeam ? "Zero Trust" : ($0.accountType ?? "Unknown") })
                 if let policy = state.policy {
-                    row("Switch", policy.switchLocked ? "Locked on" : "You can turn it off")
+                    row("Switch", switchLock(policy))
                     row("Mode", policy.operationMode.map { OperationMode(rawValue: $0)?.title ?? $0 })
                     row("Changing mode", policy.allowModeSwitch ? "Allowed" : "Not allowed")
                     row("Leaving the organization", policy.allowedToLeave ? "Allowed" : "Not allowed")
@@ -66,6 +66,14 @@ struct SettingsView: View {
 
     private func row(_ label: String, _ value: String?) -> some View {
         LabeledContent(label, value: value ?? "Unknown")
+    }
+
+    private func switchLock(_ policy: Policy) -> String? {
+        switch policy.switchLock {
+        case .locked: "Locked on"
+        case .unlocked: "You can turn it off"
+        case .unknown: nil
+        }
     }
 
     private func splitTunnel(_ policy: Policy) -> String {

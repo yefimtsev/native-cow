@@ -7,7 +7,7 @@
 # Customized Rules
 --indent 4                   # 4 spaces indentation
 --allman false               # K&R style braces
---commas inline              # Trailing commas
+--commas inline              # No trailing commas
 --elseposition same-line     # Else on the same line
 --redundanttype inferred     # Redundant type inference
 --wraparguments before-first

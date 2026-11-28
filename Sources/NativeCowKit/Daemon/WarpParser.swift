@@ -1,18 +1,22 @@
 import Foundation
 
 /// The only place that knows warp-cli's JSON keys. A missing or renamed key degrades one value,
-/// never the whole read: a parse throws only when the data is not a JSON object at all.
+/// never the whole read: a parse throws only when the data is not a JSON object at all, or, for a
+/// status, when the object does not say what the status is.
 enum WarpParser {
     struct NotAnObject: Error {}
+    struct NotAStatus: Error {}
 
     static func status(_ data: Data) throws -> WarpStatus {
         let json = try object(data)
+        // Any other object on the stream (an error, say) is not news about the tunnel.
+        guard let name = json["status"] as? String else { throw NotAStatus() }
         let connection: WarpStatus.Connection =
-            switch json["status"] as? String {
+            switch name {
             case "Connected": .connected
             case "Connecting": .connecting
             case "Disconnected": .disconnected
-            case let other: .unknown(other ?? "")
+            default: .unknown(name)
             }
         // A reason is a bare name ("NetworkHealthy") or a name with a payload ({"SettingsChanged": {…}}).
         let reason = json["reason"] as? String ?? (json["reason"] as? [String: Any])?.keys.first
@@ -48,7 +52,7 @@ enum WarpParser {
     static func policy(_ data: Data) throws -> Policy {
         let settings = try object(data)["settings"] as? [String: Any] ?? [:]
         return Policy(
-            switchLocked: settings["switch_locked"] as? Bool ?? false,
+            switchLock: (settings["switch_locked"] as? Bool).map { $0 ? .locked : .unlocked } ?? .unknown,
             allowModeSwitch: settings["allow_mode_switch"] as? Bool ?? false,
             allowedToLeave: settings["allowed_to_leave"] as? Bool ?? false,
             operationMode: settings["operation_mode"] as? String,
