@@ -1,0 +1,133 @@
+# SwiftLint configuration for NativeCow
+# Semantic rules only: SwiftFormat handles formatting.
+# Reference: https://realm.github.io/SwiftLint/rule-directory.html
+
+included:
+  - Package.swift
+  - Sources
+  - Tests
+
+excluded:
+  - .build
+
+# ─── Disabled Default Rules ──────────────────────────────────────────
+
+disabled_rules:
+  # SwiftFormat handles these
+  - trailing_whitespace
+  - opening_brace
+  - closing_brace
+  - comma
+  - colon
+  - leading_whitespace
+  - statement_position
+  - return_arrow_whitespace
+  - function_name_whitespace
+  - vertical_whitespace
+  - trailing_comma
+
+  # Short names like `id` and `on` are fine
+  - identifier_name
+
+# ─── Opt-in Rules ────────────────────────────────────────────────────
+
+opt_in_rules:
+  # Safety
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - discouraged_optional_boolean
+  - fatal_error_message
+  - unowned_variable_capture
+
+  # Swift modernization
+  - prefer_self_in_static_references
+  - toggle_bool
+  - joined_default_parameter
+  - redundant_nil_coalescing
+  - last_where
+  - first_where
+  - contains_over_first_not_nil
+  - flatmap_over_map_reduce
+  - sorted_first_last
+
+  # Concurrency
+  - unhandled_throwing_task
+
+  # Readability
+  - modifier_order
+  - attributes
+  - number_separator
+  - file_name_no_space
+
+# ─── Analyzer Rules ─────────────────────────────────────────────────
+# Only run by `swiftlint analyze` (requires compile commands)
+
+analyzer_rules:
+  - unused_import
+  - unused_declaration
+
+# ─── Rule Configuration ─────────────────────────────────────────────
+
+force_cast:
+  severity: error
+
+force_try:
+  severity: warning
+
+force_unwrapping:
+  severity: warning
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_comments: true
+  ignores_urls: true
+
+modifier_order:
+  preferred_modifier_order:
+    - override
+    - isolation
+    - acl
+    - setterACL
+    - dynamic
+    - mutators
+    - lazy
+    - final
+    - required
+    - convenience
+    - typeMethods
+    - owned
+
+number_separator:
+  minimum_length: 5
+
+attributes:
+  always_on_same_line:
+    - "@objc"
+    - "@Sendable"
+    - "@Environment"
+    - "@AppStorage"
+    - "@State"
+    - "@StateObject"
+    - "@ObservedObject"
+    - "@Binding"
+    - "@Published"
+  always_on_line_above:
+    - "@MainActor"
+    - "@discardableResult"
+    - "@ViewBuilder"
+
+# ─── Custom Rules ────────────────────────────────────────────────────
+
+custom_rules:
+  no_nslock:
+    name: "No NSLock"
+    regex: "NSLock"
+    message: "Shared mutable state belongs in an actor (Mutex needs macOS 15)."
+    severity: error
+
+  no_unchecked_sendable:
+    name: "No @unchecked Sendable"
+    regex: "@unchecked Sendable"
+    message: "Do not use @unchecked Sendable: use an actor or a real Sendable conformance."
+    severity: error

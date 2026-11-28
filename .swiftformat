@@ -1,0 +1,24 @@
+# SwiftFormat configuration for NativeCow
+# Reference: https://github.com/nicklockwood/SwiftFormat/blob/master/Rules.md
+
+# Disabled Rules
+--disable wrapMultilineStatementBraces,numberFormatting
+
+# Customized Rules
+--indent 4                   # 4 spaces indentation
+--allman false               # K&R style braces
+--commas inline              # Trailing commas
+--elseposition same-line     # Else on the same line
+--redundanttype inferred     # Redundant type inference
+--wraparguments before-first
+--wrapcollections before-first
+
+# Enabled Opt-in Rules
+--enable isEmpty
+
+# Modifier Order (matches SwiftLint config - swiftformat uses 'isolated' for isolation category)
+--modifierorder override,isolated,acl,setterACL,dynamic,mutators,lazy,final,required,convenience,typeMethods,owned
+
+# Project-specific settings
+--swiftversion 6.0
+--exclude .build
