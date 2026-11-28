@@ -108,10 +108,8 @@ attributes:
     - "@Environment"
     - "@AppStorage"
     - "@State"
-    - "@StateObject"
-    - "@ObservedObject"
     - "@Binding"
-    - "@Published"
+    - "@ObservationIgnored"
   always_on_line_above:
     - "@MainActor"
     - "@discardableResult"

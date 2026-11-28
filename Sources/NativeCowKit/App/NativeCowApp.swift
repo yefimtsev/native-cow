@@ -5,7 +5,7 @@ import SwiftUI
 public struct NativeCowApp: App {
     private static let cliPath = WarpClient.defaultPath
 
-    @StateObject private var store: WarpStore
+    @State private var store: WarpStore
 
     public init() {
         // Started here, not in a view: the status stream must run before the popover is ever opened.
@@ -15,7 +15,7 @@ public struct NativeCowApp: App {
             closesOfficialApp: { Preferences.closesOfficialApp }
         )
         store.start()
-        _store = StateObject(wrappedValue: store)
+        _store = State(initialValue: store)
         // warp-cli would otherwise outlive the app until its next write to the closed pipe.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
@@ -29,14 +29,24 @@ public struct NativeCowApp: App {
         MenuBarExtra {
             PopoverView(store: store)
         } label: {
-            Image(nsImage: MenuBarIcon.image(for: store.state.phase))
-                .accessibilityLabel("NativeCow, \(store.state.title)")
+            MenuBarLabel(store: store)
         }
         .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView(store: store, loginItem: .live, cliPath: Self.cliPath)
         }
+    }
+}
+
+/// A view of its own, so that it reads the store in a view body: that is where a change to the
+/// store is sure to redraw it. Read in the scene's body, the icon could miss an update.
+private struct MenuBarLabel: View {
+    let store: WarpStore
+
+    var body: some View {
+        Image(nsImage: MenuBarIcon.image(for: store.state.phase))
+            .accessibilityLabel("NativeCow, \(store.state.title)")
     }
 }
 

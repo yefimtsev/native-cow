@@ -4,7 +4,7 @@ import SwiftUI
 /// a header with the switch, inset separators, rows that highlight under the pointer.
 /// No custom materials: the window supplies the glass, and stacking more on top fights it.
 struct PopoverView: View {
-    @ObservedObject var store: WarpStore
+    let store: WarpStore
     @State private var detailsExpanded = false
 
     private static let inset: CGFloat = 14

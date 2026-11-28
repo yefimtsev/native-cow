@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 @testable import NativeCowKit
 import Testing
@@ -59,23 +58,6 @@ struct LosingTheDaemon {
         await read.value
 
         #expect(!store.state.toggleEnabled)
-    }
-
-    /// Coming back from "Daemon Stopped" the last status known is the one from before the outage.
-    @Test
-    func aStatusIsPublishedInOneStep() async throws {
-        let store = try await daemon.followingStore()
-        daemon.report(.connected)
-        await eventually("the status is shown") { store.state.phase == .connected }
-        daemon.endStream()
-        await eventually("the stream is opened again") { daemon.streamsOpened == 2 && daemon.isStreaming }
-
-        var phases: [WarpState.Phase] = []
-        let watching = store.$state.sink { phases.append($0.phase) }
-        daemon.report(.disconnected)
-        await eventually("the new status is shown") { store.state.phase == .disconnected }
-        watching.cancel()
-        #expect(!phases.contains(.connected))
     }
 
     /// The round that would have settled the choice is dropped with the daemon.

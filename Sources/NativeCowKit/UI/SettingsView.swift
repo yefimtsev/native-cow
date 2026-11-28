@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One pane, no tabs: two switches and a read-only summary do not need a toolbar to navigate.
 struct SettingsView: View {
-    @ObservedObject var store: WarpStore
+    let store: WarpStore
     let loginItem: LoginItem
     let cliPath: String
 

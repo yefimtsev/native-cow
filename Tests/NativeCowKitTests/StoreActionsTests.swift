@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 @testable import NativeCowKit
 import Testing
@@ -52,11 +51,10 @@ struct Actions {
 
     /// Everything the mode picker shows from now on.
     private func modesShown(by store: WarpStore, during work: () async -> Void) async -> Set<String?> {
-        var shown: Set<String?> = []
-        let watching = store.$state.sink { shown.insert($0.selectedMode) }
+        let watcher = StateWatcher(store)
         await work()
-        watching.cancel()
-        return shown
+        watcher.stop()
+        return Set(watcher.seen.map(\.selectedMode))
     }
 
     /// The popover opening, or a status, asks the daemon while it has not obeyed yet.

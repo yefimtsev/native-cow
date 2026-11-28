@@ -1,5 +1,6 @@
 import Foundation
 @testable import NativeCowKit
+import Observation
 import Testing
 
 /// Fixtures were recorded from WARP 2026.8.2115.0 on a `team` account and redacted.
@@ -128,6 +129,37 @@ final class FakeDaemon {
         case let .setMode(mode): policy?.operationMode = mode.rawValue
         case let .setVirtualNetwork(id): virtualNetworks?.activeID = id
         case .connect, .disconnect: break
+        }
+    }
+}
+
+/// Every state the store shows while this is watching, as a view would get it: the store is read
+/// again after each change. A wrong state that is put right a moment later is still caught, since
+/// putting it right takes a read from the daemon, and this runs first.
+@MainActor
+final class StateWatcher {
+    private(set) var seen: [WarpState]
+    private var isWatching = true
+
+    init(_ store: WarpStore) {
+        seen = [store.state]
+        watch(store)
+    }
+
+    func stop() {
+        isWatching = false
+    }
+
+    private func watch(_ store: WarpStore) {
+        withObservationTracking {
+            _ = store.state
+        } onChange: { [weak self] in
+            // Called before the change lands, so the new state is read a step later.
+            Task { @MainActor in
+                guard let self, self.isWatching else { return }
+                self.seen.append(store.state)
+                self.watch(store)
+            }
         }
     }
 }

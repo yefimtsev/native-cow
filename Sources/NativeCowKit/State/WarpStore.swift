@@ -1,9 +1,11 @@
 import Foundation
+import Observation
 
 /// Owns the state the UI shows and every way of changing it. Follows the daemon's status stream,
 /// reads the details on demand, and never polls.
 @MainActor
-final class WarpStore: ObservableObject {
+@Observable
+final class WarpStore {
     /// How long the store waits. Values, so tests do not wait at all.
     struct Timing: Sendable {
         /// The stream is reopened after this long, then twice as long each time, up to `longestRetry`.
@@ -15,28 +17,29 @@ final class WarpStore: ObservableObject {
         var closeDelay: Duration = .seconds(2)
     }
 
-    @Published private(set) var state: WarpState
+    private(set) var state: WarpState
     /// Why the last action failed. Cleared by the next action that succeeds and whenever the phase
     /// changes: an error describes the situation it happened in.
-    @Published private(set) var lastError: String?
+    private(set) var lastError: String?
 
     private let client: WarpClient
     private let officialApp: OfficialApp
     private let closesOfficialApp: @MainActor () -> Bool
     private let timing: Timing
 
-    private var streamTask: Task<Void, Never>?
-    private var refreshTask: Task<Void, Never>?
-    private var refreshRequestedAgain = false
-    private var commandTask: Task<Void, Never>?
-    private var pendingCommands: [WarpClient.Command] = []
-    private var closeTask: Task<Void, Never>?
-    private var overrideTask: Task<Void, Never>?
-    private var signInAttempt: SignInAttempt?
-    private var isStopped = false
+    // The store's own bookkeeping: nothing on screen depends on it, so it is not observed.
+    @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshRequestedAgain = false
+    @ObservationIgnored private var commandTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingCommands: [WarpClient.Command] = []
+    @ObservationIgnored private var closeTask: Task<Void, Never>?
+    @ObservationIgnored private var overrideTask: Task<Void, Never>?
+    @ObservationIgnored private var signInAttempt: SignInAttempt?
+    @ObservationIgnored private var isStopped = false
     /// Moves on whenever something happens that a round of reads already under way cannot have
     /// seen: the tunnel is not up, the daemon goes away, a command finishes.
-    private var revision = 0
+    @ObservationIgnored private var revision = 0
 
     /// A sign-in NativeCow started and has not seen finish.
     private struct SignInAttempt {
@@ -208,8 +211,8 @@ final class WarpStore: ObservableObject {
         closeTask?.cancel()
     }
 
-    /// Every change to the state goes through here: one publish per event, and an error does not
-    /// outlive the phase it happened in.
+    /// Every change to the state goes through here. An equal state is not assigned, because every
+    /// assignment redraws whoever reads it, and an error does not outlive the phase it happened in.
     private func update(_ change: (inout WarpState) -> Void) {
         var next = state
         change(&next)

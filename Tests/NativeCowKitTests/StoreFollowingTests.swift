@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 @testable import NativeCowKit
 import Testing
@@ -96,17 +95,16 @@ struct FollowingTheDaemon {
         let read = Task { await store.refresh() }
         await eventually("a read of the old tunnel's stats is under way") { daemon.count(of: .tunnelStats) == 2 }
         daemon.tunnelStats = TunnelStats(colo: "NEW")
-        var shown: [String?] = []
-        let watching = store.$state.sink { shown.append($0.stats?.colo) }
+        let watcher = StateWatcher(store)
         daemon.report(.disconnected)
         daemon.report(WarpStatus(connection: .connected, reason: "Back"))
         await eventually("the tunnel is back") { store.state.status?.reason == "Back" }
         daemon.releaseReads()
         await read.value
-        watching.cancel()
+        watcher.stop()
 
         #expect(store.state.stats?.colo == "NEW")
-        #expect(!shown.contains("OLD"))
+        #expect(!watcher.seen.contains { $0.stats?.colo == "OLD" })
     }
 
     @Test
