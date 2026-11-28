@@ -10,6 +10,10 @@ struct WarpState: Equatable, Sendable {
     var policy: Policy?
     var vnets: VirtualNetworks?
     var override: Override?
+    /// What the user picked in a picker and the daemon has not confirmed yet. Kept apart from
+    /// `policy` and `vnets`, which only ever hold what the daemon said.
+    var pendingMode: String?
+    var pendingNetworkID: String?
 
     enum Phase: Equatable, Sendable {
         case daemonDown, reauthRequired, connected, connecting, paused, disconnected
@@ -18,7 +22,8 @@ struct WarpState: Equatable, Sendable {
     enum Banner: Equatable, Sendable {
         case daemonDown
         case reauth
-        case locked(overrideEndsInSecs: Int?)
+        case override(endsInSecs: Int)
+        case locked
         case paused
         case connecting(canCancel: Bool)
     }
@@ -39,18 +44,28 @@ struct WarpState: Equatable, Sendable {
         }
     }
 
-    /// At most one banner. The order of `phase` is the priority order of docs/ui.md §3.
+    /// At most one banner, in the priority order of docs/ui.md §3.
     var banner: Banner? {
         switch phase {
         case .daemonDown: .daemonDown
         case .reauthRequired: .reauth
-        // An override is shown even if the daemon reports the switch as free while it runs.
-        case .connected where isLocked || overrideActive:
-            .locked(overrideEndsInSecs: overrideActive ? override?.endsInSecs : nil)
+        // A running override is why the switch is free and for how long: worth seeing in any phase,
+        // whatever the daemon reports for the lock meanwhile.
+        case _ where override?.isSet == true: .override(endsInSecs: override?.endsInSecs ?? 0)
+        case .connected where isLocked: .locked
         case .paused: .paused
         case .connecting: .connecting(canCancel: canTurnOff)
         case .connected, .disconnected: nil
         }
+    }
+
+    /// What the pickers show: the user's choice while it is on its way, the daemon's word otherwise.
+    var selectedMode: String? {
+        pendingMode ?? policy?.operationMode
+    }
+
+    var selectedNetworkID: String? {
+        pendingNetworkID ?? vnets?.activeID
     }
 
     var title: String {

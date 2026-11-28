@@ -52,7 +52,7 @@ enum WarpParser {
     static func policy(_ data: Data) throws -> Policy {
         let settings = try object(data)["settings"] as? [String: Any] ?? [:]
         return Policy(
-            switchLock: switchLock(settings["switch_locked"]),
+            switchLock: boolean(settings["switch_locked"]).map { $0.boolValue ? .locked : .unlocked } ?? .unknown,
             allowModeSwitch: settings["allow_mode_switch"] as? Bool ?? false,
             allowedToLeave: settings["allowed_to_leave"] as? Bool ?? false,
             operationMode: settings["operation_mode"] as? String,
@@ -74,7 +74,7 @@ enum WarpParser {
 
     static func override(_ data: Data) throws -> Override {
         let json = try object(data)
-        return Override(isSet: json["set"] as? Bool ?? false, endsInSecs: json["ends_in_secs"] as? Int ?? 0)
+        return Override(isSet: boolean(json["set"])?.boolValue ?? false, endsInSecs: json["ends_in_secs"] as? Int ?? 0)
     }
 
     /// A failed command prints `{"code": …, "error": "…"}` on stderr.
@@ -83,10 +83,10 @@ enum WarpParser {
     }
 
     /// `as? Bool` also takes the numbers 0 and 1, and 0 would read as "you may turn it off".
-    /// This permission has to be an actual JSON boolean.
-    private static func switchLock(_ value: Any?) -> Policy.SwitchLock {
-        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return .unknown }
-        return number.boolValue ? .locked : .unlocked
+    /// What decides whether the switch is free has to be an actual JSON boolean.
+    private static func boolean(_ value: Any?) -> NSNumber? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number
     }
 
     private static func object(_ data: Data) throws -> [String: Any] {

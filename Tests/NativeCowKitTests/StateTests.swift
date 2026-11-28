@@ -55,7 +55,7 @@ struct StatesMatrix {
         #expect(state.title == "Connected")
         #expect(state.toggleIsOn)
         #expect(!state.toggleEnabled)
-        #expect(state.banner == .locked(overrideEndsInSecs: nil))
+        #expect(state.banner == .locked)
         #expect(state.showsTelemetry)
     }
 
@@ -94,13 +94,35 @@ struct StateRules {
     func activeOverrideUnlocksTheSwitch() {
         let state = WarpState.previewLocked.with { $0.override = Override(isSet: true, endsInSecs: 600) }
         #expect(state.toggleEnabled)
-        #expect(state.banner == .locked(overrideEndsInSecs: 600))
+        #expect(state.banner == .override(endsInSecs: 600))
     }
 
     @Test
     func aRunningOverrideIsShownEvenIfTheSwitchReadsAsFree() {
         let state = WarpState.previewConnected.with { $0.override = Override(isSet: true, endsInSecs: 600) }
-        #expect(state.banner == .locked(overrideEndsInSecs: 600))
+        #expect(state.banner == .override(endsInSecs: 600))
+    }
+
+    /// Having switched off thanks to an override, the user still sees how long it lasts.
+    @Test
+    func aRunningOverrideIsShownWhateverTheTunnelDoes() {
+        let running = Override(isSet: true, endsInSecs: 600)
+        for state in [WarpState.previewDisconnected, .previewConnecting, .previewPaused] {
+            #expect(state.with { $0.override = running }.banner == .override(endsInSecs: 600))
+        }
+        #expect(WarpState.previewDaemonDown.with { $0.override = running }.banner == .daemonDown)
+        #expect(WarpState.previewReauth.with { $0.override = running }.banner == .reauth)
+    }
+
+    @Test
+    func aPickerShowsTheChoiceOnItsWayAheadOfTheDaemonsWord() {
+        var state = WarpState.previewAllControls
+        #expect(state.selectedMode == "tunnel_only")
+        #expect(state.selectedNetworkID == "1")
+        state.pendingMode = "warp"
+        state.pendingNetworkID = "2"
+        #expect(state.selectedMode == "warp")
+        #expect(state.selectedNetworkID == "2")
     }
 
     @Test

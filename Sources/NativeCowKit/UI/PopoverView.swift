@@ -94,9 +94,9 @@ struct PopoverView: View {
                     Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
                 }
             }
-        case let .locked(endsInSecs?):
+        case let .override(endsInSecs):
             card("Override active, ends in \(Self.duration(endsInSecs))", symbol: "lock.open.fill", tint: .secondary)
-        case .locked(nil):
+        case .locked:
             // The override code is entered in the official app: warp-cli takes it only as an
             // argument, which any local user can read from the process list.
             card("Locked by organization", symbol: "lock.fill", tint: .secondary) {
@@ -196,7 +196,7 @@ struct PopoverView: View {
     private var controls: some View {
         VStack(spacing: 6) {
             if state.showsModePicker {
-                let current = state.policy?.operationMode
+                let current = state.selectedMode
                 control("Mode", selection: Binding(get: { current }, set: setMode)) {
                     ForEach(OperationMode.allCases, id: \.self) { Text($0.title).tag(String?.some($0.rawValue)) }
                     // A value this build does not know is still what is selected, so it needs a row.
@@ -207,7 +207,7 @@ struct PopoverView: View {
             }
             if state.showsVnetPicker {
                 let networks = state.vnets?.networks ?? []
-                let active = state.vnets?.activeID
+                let active = state.selectedNetworkID
                 control("Virtual Network", selection: Binding(get: { active }, set: setVirtualNetwork)) {
                     ForEach(networks) { Text($0.name).tag(String?.some($0.id)) }
                     if !networks.contains(where: { $0.id == active }) {

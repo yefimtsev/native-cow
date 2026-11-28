@@ -123,6 +123,23 @@ final class FakeDaemon {
         if let message = refusals[command] {
             throw WarpClient.Failure(errorDescription: message)
         }
+        // A daemon that obeys reports the new setting from then on.
+        switch command {
+        case let .setMode(mode): policy?.operationMode = mode.rawValue
+        case let .setVirtualNetwork(id): virtualNetworks?.activeID = id
+        case .connect, .disconnect: break
+        }
+    }
+}
+
+extension FakeDaemon {
+    /// A store that follows this daemon, with every read answered from the fixtures.
+    func followingStore(_ timing: WarpStore.Timing = .instant) async throws -> WarpStore {
+        try answerFromFixtures()
+        let store = WarpStore(client: client, officialApp: .inert, closesOfficialApp: { true }, timing: timing)
+        store.start()
+        await eventually("the store opens the status stream") { isStreaming }
+        return store
     }
 }
 

@@ -43,10 +43,37 @@ struct Actions {
     func goingToAnotherModeAndBackSendsBoth() async {
         let store = store(.previewAllControls)
         store.setMode(.warp)
-        #expect(store.state.policy?.operationMode == "warp", "the choice is shown at once")
+        #expect(store.state.selectedMode == "warp", "the choice is shown at once")
+        #expect(store.state.policy?.operationMode == "tunnel_only", "and is not passed off as the daemon's word")
         store.setMode(.tunnelOnly)
         await eventually("both are sent") { daemon.sent.count == 2 }
         #expect(daemon.sent == [.setMode(.warp), .setMode(.tunnelOnly)])
+    }
+
+    /// Everything the mode picker shows from now on.
+    private func modesShown(by store: WarpStore, during work: () async -> Void) async -> Set<String?> {
+        var shown: Set<String?> = []
+        let watching = store.$state.sink { shown.insert($0.selectedMode) }
+        await work()
+        watching.cancel()
+        return shown
+    }
+
+    /// The popover opening, or a status, asks the daemon while it has not obeyed yet.
+    @Test
+    func aReadDuringACommandCannotContradictTheChoice() async {
+        let store = store(.previewAllControls)
+        daemon.policy = WarpState.previewAllControls.policy
+        daemon.slow = [.setMode(.warp)]
+        store.setMode(.warp)
+        await eventually("the command is running") { daemon.received == [.setMode(.warp)] }
+
+        let shown = await modesShown(by: store) {
+            await store.refresh()
+            await eventually("the daemon has confirmed it") { store.state.policy?.operationMode == "warp" }
+        }
+        #expect(shown == ["warp"])
+        #expect(store.state.pendingMode == nil)
     }
 
     /// A read that started while the command was running may have asked before the daemon obeyed.
@@ -62,36 +89,40 @@ struct Actions {
         await eventually("a read is under way") { daemon.count(of: .policy) == 1 }
         await eventually("the command has finished") { daemon.sent == [.setMode(.warp)] }
 
-        daemon.policy?.operationMode = "warp"
-        var shown: [String?] = []
-        let watching = store.$state.sink { shown.append($0.policy?.operationMode) }
-        daemon.releaseReads()
-        await read.value
-        watching.cancel()
-        #expect(!shown.contains("tunnel_only"))
+        let shown = await modesShown(by: store) {
+            daemon.releaseReads()
+            await read.value
+        }
+        #expect(shown == ["warp"])
     }
 
-    /// A read that started before the choice still describes the old mode.
     @Test
-    func aReadAlreadyUnderWayCannotUndoAChoice() async {
+    func theLastOfSeveralChoicesStaysOnScreenUntilTheQueueIsDone() async {
         let store = store(.previewAllControls)
         daemon.policy = WarpState.previewAllControls.policy
-        daemon.slow = [.setMode(.warp)]
-        daemon.holdReads()
-        let read = Task { await store.refresh() }
-        await eventually("a read is under way") { daemon.count(of: .policy) == 1 }
+        daemon.slow = [.setMode(.doh)]
+        store.setMode(.warp)
+        store.setMode(.doh)
+
+        let shown = await modesShown(by: store) {
+            await eventually("the daemon has confirmed the last one") { store.state.policy?.operationMode == "doh" }
+        }
+        #expect(shown == ["doh"])
+        #expect(daemon.count(of: .policy) == 1, "one round of reads for the whole queue")
+    }
+
+    /// Even when nothing can be read afterwards, a refused choice does not stay on screen as if it held.
+    @Test
+    func aRefusedChoiceGoesBackToWhatTheDaemonLastSaid() async {
+        let store = store(.previewAllControls)
+        daemon.refusals = [.setMode(.warp): "Not allowed"]
+        store.setMode(.warp)
+        await eventually("the refusal is shown") { store.lastError == "Not allowed" }
+        await eventually("the choice is given up") { store.state.pendingMode == nil }
+        #expect(store.state.selectedMode == "tunnel_only")
 
         store.setMode(.warp)
-        daemon.policy?.operationMode = "warp"
-        var shown: [String?] = []
-        let watching = store.$state.sink { shown.append($0.policy?.operationMode) }
-        daemon.releaseReads()
-        await read.value
-        watching.cancel()
-        #expect(!shown.contains("tunnel_only"))
-
-        store.setMode(.tunnelOnly)
-        await eventually("the way back is sent too") { daemon.sent == [.setMode(.warp), .setMode(.tunnelOnly)] }
+        await eventually("and can be tried again") { daemon.received.count == 2 }
     }
 
     @Test

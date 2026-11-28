@@ -112,6 +112,30 @@ struct SigningIn {
     }
 
     @Test
+    func aDaemonThatGoesAwayRightAwayLeavesTheOfficialAppOpen() async throws {
+        var timing = WarpStore.Timing.instant
+        timing.closeDelay = .milliseconds(60)
+        let store = await followingStore(.previewReauth, timing: timing)
+        store.signIn()
+        daemon.report(.connected)
+        await eventually("the sign-in is over") { store.state.phase == .connected }
+        daemon.endStream()
+        await eventually("the daemon is gone") { store.state.phase == .daemonDown }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func aSignInThatOpensTheBrowserClearsAnEarlierError() async {
+        let store = await followingStore(.previewReauth)
+        officialApp.installed = false
+        store.openOfficialApp()
+        #expect(store.lastError != nil)
+        #expect(store.signIn())
+        #expect(store.lastError == nil)
+    }
+
+    @Test
     func aSecondSignInReplacesTheCloseOfTheFirst() async throws {
         var timing = WarpStore.Timing.instant
         timing.closeDelay = .milliseconds(60)

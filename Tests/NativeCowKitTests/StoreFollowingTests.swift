@@ -7,17 +7,9 @@ import Testing
 struct FollowingTheDaemon {
     let daemon = FakeDaemon()
 
-    private func followingStore(_ timing: WarpStore.Timing = .instant) async throws -> WarpStore {
-        try daemon.answerFromFixtures()
-        let store = WarpStore(client: daemon.client, officialApp: .inert, closesOfficialApp: { true }, timing: timing)
-        store.start()
-        await eventually("the store opens the status stream") { daemon.isStreaming }
-        return store
-    }
-
     @Test
     func aStatusLoadsTheDetails() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
         #expect(store.state.phase == .connected)
@@ -28,7 +20,7 @@ struct FollowingTheDaemon {
 
     @Test
     func tunnelStatsAreNotAskedWhileDisconnected() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.disconnected)
         await eventually("policy arrives") { store.state.policy != nil }
         #expect(daemon.count(of: .tunnelStats) == 0)
@@ -37,7 +29,7 @@ struct FollowingTheDaemon {
 
     @Test
     func aStatusIsShownWhileTheDetailsAreStillBeingRead() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.holdReads()
         daemon.report(.connected)
         await eventually("the first status is shown") { store.state.phase == .connected }
@@ -49,7 +41,7 @@ struct FollowingTheDaemon {
 
     @Test
     func aStatusThatArrivesDuringAReadSurvivesIt() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.disconnected)
         await eventually("the details are read") { store.state.policy != nil }
         daemon.holdReads()
@@ -66,7 +58,7 @@ struct FollowingTheDaemon {
 
     @Test
     func disconnectingDropsTheStatsAtOnce() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
         daemon.holdReads()
@@ -78,7 +70,7 @@ struct FollowingTheDaemon {
 
     @Test
     func statsReadBeforeADisconnectAreNotShownAfterIt() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
 
@@ -95,7 +87,7 @@ struct FollowingTheDaemon {
 
     @Test
     func statsOfAnEarlierConnectionAreNeverShown() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
 
@@ -119,7 +111,7 @@ struct FollowingTheDaemon {
 
     @Test
     func anErrorDoesNotOutliveThePhaseItHappenedIn() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.disconnected)
         await eventually("the status is shown") { store.state.phase == .disconnected }
         daemon.refusals = [.connect: "Not now"]
@@ -133,7 +125,7 @@ struct FollowingTheDaemon {
 
     @Test
     func requestsDuringAReadShareOneFollowUpRead() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.holdReads()
         daemon.report(.connecting)
         await eventually("the first read is under way") { daemon.count(of: .policy) == 1 }
@@ -150,7 +142,7 @@ struct FollowingTheDaemon {
 
     @Test
     func aFailedReadKeepsWhatWasKnown() async throws {
-        let store = try await followingStore()
+        let store = try await daemon.followingStore()
         daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
         let before = store.state
@@ -161,103 +153,5 @@ struct FollowingTheDaemon {
         await store.refresh()
 
         #expect(store.state == before)
-    }
-
-    @Test
-    func theStreamEndingMeansTheDaemonIsGone() async throws {
-        let store = try await followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
-        daemon.report(.connected)
-        await eventually("stats arrive") { store.state.stats != nil }
-        daemon.endStream()
-        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
-        #expect(store.state.phase == .daemonDown)
-        #expect(store.state.stats == nil)
-    }
-
-    /// The daemon may come back with another policy; neither the old lock nor an old override is
-    /// proof that the switch is free.
-    @Test(arguments: [Policy.SwitchLock.unlocked, .locked])
-    func aDaemonThatComesBackHasToSayAgainThatTheSwitchIsFree(_ lock: Policy.SwitchLock) async throws {
-        let store = try await followingStore()
-        daemon.policy?.switchLock = lock
-        daemon.override = Override(isSet: lock == .locked, endsInSecs: 600)
-        daemon.report(.connected)
-        await eventually("the switch is free") { store.state.toggleEnabled }
-
-        daemon.policy = nil
-        daemon.override = nil
-        daemon.endStream()
-        await eventually("the stream is opened again") { daemon.streamsOpened == 2 && daemon.isStreaming }
-        daemon.report(WarpStatus(connection: .connected, reason: "Back"))
-        await eventually("the new stream is followed") { store.state.status?.reason == "Back" }
-        await store.refresh()
-
-        #expect(!store.state.toggleEnabled)
-    }
-
-    @Test
-    func anErrorIsGoneOnceTheDaemonIs() async throws {
-        let store = try await followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
-        daemon.report(.connected)
-        await eventually("the status is shown") { store.state.phase == .connected }
-        daemon.refusals = [.disconnect: "Switch is locked"]
-        store.setConnected(false)
-        await eventually("the error is shown") { store.lastError == "Switch is locked" }
-
-        daemon.endStream()
-        await eventually("the daemon is marked gone") { store.state.phase == .daemonDown }
-        #expect(store.lastError == nil)
-    }
-
-    @Test
-    func aStoppedStoreAsksTheDaemonNothingMore() async throws {
-        let store = try await followingStore()
-        daemon.report(.connected)
-        await eventually("stats arrive") { store.state.stats != nil }
-        let reads = daemon.reads.count
-
-        store.stop()
-        store.retry()
-        store.setConnected(false)
-        await store.refresh()
-        try await Task.sleep(for: .milliseconds(40))
-
-        #expect(daemon.streamsOpened == 1)
-        #expect(daemon.received.isEmpty)
-        #expect(daemon.reads.count == reads)
-    }
-
-    @Test
-    func theStoreComesBackWhenTheDaemonDoes() async throws {
-        let store = try await followingStore()
-        daemon.endStream()
-        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
-        await eventually("the stream is opened again") { daemon.streamsOpened == 2 && daemon.isStreaming }
-        daemon.report(.connected)
-        await eventually("the new stream is followed") { store.state.phase == .connected }
-    }
-
-    @Test
-    func retryReopensTheStreamWithoutWaiting() async throws {
-        let store = try await followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
-        daemon.endStream()
-        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
-        store.retry()
-        await eventually("the stream is opened again") { daemon.streamsOpened == 2 }
-    }
-
-    @Test
-    func stoppingClosesTheStream() async throws {
-        let store = try await followingStore()
-        store.stop()
-        await eventually("the stream is closed") { daemon.streamsClosed == 1 }
-    }
-
-    @Test
-    func aStoreNobodyHoldsStopsFollowing() async throws {
-        var store: WarpStore? = try await followingStore()
-        #expect(store != nil)
-        store = nil
-        await eventually("the stream is closed") { daemon.streamsClosed == 1 }
     }
 }

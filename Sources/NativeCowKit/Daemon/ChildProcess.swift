@@ -70,9 +70,10 @@ enum ChildProcess {
                 // At once, not after the group has unwound: a quitting app does not wait for that.
                 stop(process, killAfter: grace)
             }
-        } catch {
+        } catch Failure.timedOut {
+            // The only failure that leaves the child running: a cancelled one was stopped above.
             stop(process, killAfter: grace)
-            throw error
+            throw Failure.timedOut
         }
     }
 

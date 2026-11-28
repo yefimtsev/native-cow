@@ -33,8 +33,8 @@ final class WarpStore: ObservableObject {
     private var closeTask: Task<Void, Never>?
     private var signInAttempt: SignInAttempt?
     private var isStopped = false
-    /// Moves on whenever something happens that a read already under way cannot have seen: the
-    /// tunnel drops, the daemon goes away, a command is asked for, a command finishes.
+    /// Moves on whenever something happens that a round of reads already under way cannot have
+    /// seen: the tunnel is not up, the daemon goes away, a command finishes.
     private var revision = 0
 
     /// A sign-in NativeCow started and has not seen finish.
@@ -106,14 +106,15 @@ final class WarpStore: ObservableObject {
         pendingCommands.removeAll()
     }
 
-    /// Reads the details and returns once the state is up to date with them.
+    /// Asks for a round of reads and returns when no read is running any more. A round that
+    /// something overtook changes nothing; see `readDetails`.
     func refresh() async {
         requestRefresh()
         await refreshTask?.value
     }
 
-    /// One read at a time. Requests that arrive during a read share a single follow-up read, so the
-    /// last word always comes from a read that started after the last request.
+    /// One round at a time. Requests that arrive during a round share a single follow-up round, so
+    /// the last word always comes from one that started after the last request.
     private func requestRefresh() {
         guard !isStopped else { return }
         guard refreshTask == nil else {
@@ -129,10 +130,12 @@ final class WarpStore: ObservableObject {
         }
     }
 
-    /// A round of reads describes the daemon at one moment. If the tunnel dropped or a command was
-    /// asked for or finished while it ran, that moment has passed: the answers are dropped whole, and
-    /// whatever outdated them has asked for the next round. So a late answer can neither bring back
-    /// the numbers of a lost connection nor undo a choice the user has just made.
+    /// A round of reads describes the daemon at one moment, and is believed only if nothing has
+    /// happened since that it cannot have seen. It is dropped whole when, while it ran, the tunnel
+    /// stopped being up, the daemon went away or a command finished, and when a command is still
+    /// running or waiting as it returns. Another round always follows: every status asks for one,
+    /// and so does the command queue when it empties. So a late answer can neither bring back the
+    /// numbers of a lost connection nor contradict a choice that is still on its way.
     private func readDetails() async {
         let revision = revision
         async let policy = try? client.policy()
@@ -140,69 +143,76 @@ final class WarpStore: ObservableObject {
         async let vnets = try? client.virtualNetworks()
         async let override = try? client.override()
         // `tunnel stats` fails while disconnected, so it is not asked then.
-        async let stats = isTunnelUp ? try? client.tunnelStats() : nil
+        async let stats = state.phase == .connected ? try? client.tunnelStats() : nil
 
         let newPolicy = await policy
         let newRegistration = await registration
         let newVnets = await vnets
         let newOverride = await override
         let newStats = await stats
-        guard revision == self.revision, !Task.isCancelled else { return }
+        guard revision == self.revision, commandTask == nil, !Task.isCancelled else { return }
 
-        // Each read is independent: a failed one keeps its previous value. Built on the state as it
-        // is now, which a status may have changed while the reads ran, and published once.
-        var next = state
-        next.policy = newPolicy ?? next.policy
-        next.registration = newRegistration ?? next.registration
-        next.vnets = newVnets ?? next.vnets
-        next.override = newOverride ?? next.override
-        next.stats = newStats ?? next.stats
-        if next != state {
-            state = next
+        update {
+            // Each read is independent: a failed one keeps its previous value.
+            $0.policy = newPolicy ?? $0.policy
+            $0.registration = newRegistration ?? $0.registration
+            $0.vnets = newVnets ?? $0.vnets
+            $0.override = newOverride ?? $0.override
+            $0.stats = newStats ?? $0.stats
+            // This round started after the last command finished, so what it says about the mode
+            // and the network is the outcome of the user's choice, even if that is "refused".
+            $0.pendingMode = nil
+            $0.pendingNetworkID = nil
         }
-    }
-
-    private var isTunnelUp: Bool {
-        state.daemonAvailable && state.status?.connection == .connected
     }
 
     private func apply(_ status: WarpStatus) {
-        changingPhase {
-            state.daemonAvailable = true
-            state.status = status
+        update {
+            $0.daemonAvailable = true
+            $0.status = status
+            if $0.phase != .connected {
+                $0.stats = nil
+            }
         }
-        if isTunnelUp {
+        if state.phase == .connected {
             finishSignIn()
         } else {
             tunnelLost()
-            // The handshake did not hold; the app that carries the token may be needed again.
-            closeTask?.cancel()
         }
         requestRefresh()
     }
 
     /// The stream ended: warp-cli exited or never started, so the daemon (or the binary) is gone.
     private func daemonLost() {
-        changingPhase {
-            state.daemonAvailable = false
+        update {
+            $0.daemonAvailable = false
+            $0.stats = nil
             // What it allowed is not known to still hold when it comes back.
-            state.policy?.switchLock = .unknown
-            state.override = nil
+            $0.policy?.switchLock = .unknown
+            $0.override = nil
         }
         tunnelLost()
     }
 
-    /// Stale numbers must not outlive the connection, nor arrive after it.
+    /// The tunnel is not up, whether it just dropped or still is not: nothing read from it or
+    /// scheduled for it stands. Not up for one status after another counts each time, which only
+    /// costs a round that was already under way.
     private func tunnelLost() {
-        state.stats = nil
         revision += 1
+        // The handshake did not hold; the app that carries the token may be needed again.
+        closeTask?.cancel()
     }
 
-    private func changingPhase(_ change: () -> Void) {
-        let phase = state.phase
-        change()
-        if state.phase != phase {
+    /// Every change to the state goes through here: one publish per event, and an error does not
+    /// outlive the phase it happened in.
+    private func update(_ change: (inout WarpState) -> Void) {
+        var next = state
+        change(&next)
+        if next.phase != state.phase {
             lastError = nil
+        }
+        if next != state {
+            state = next
         }
     }
 
@@ -213,16 +223,17 @@ final class WarpStore: ObservableObject {
     }
 
     /// A choice is shown at once and is what the next choice is compared with, so going there and
-    /// back sends both commands. The read after the command has the last word.
+    /// back sends both commands. It stays on screen until a round of reads that started after the
+    /// last command says what the daemon made of it.
     func setMode(_ mode: OperationMode) {
-        guard mode.rawValue != state.policy?.operationMode else { return }
-        state.policy?.operationMode = mode.rawValue
+        guard mode.rawValue != state.selectedMode else { return }
+        update { $0.pendingMode = mode.rawValue }
         perform(.setMode(mode))
     }
 
     func setVirtualNetwork(id: String) {
-        guard id != state.vnets?.activeID else { return }
-        state.vnets?.activeID = id
+        guard id != state.selectedNetworkID else { return }
+        update { $0.pendingNetworkID = id }
         perform(.setVirtualNetwork(id: id))
     }
 
@@ -235,7 +246,6 @@ final class WarpStore: ObservableObject {
     private func perform(_ command: WarpClient.Command) {
         guard !isStopped else { return }
         pendingCommands.append(command)
-        revision += 1
         guard commandTask == nil else { return }
         commandTask = Task { [weak self, client] in
             while !Task.isCancelled, let command = self?.nextCommand() {
@@ -250,20 +260,17 @@ final class WarpStore: ObservableObject {
                 if Task.isCancelled {
                     return
                 }
-                self?.finished(failure: failure)
+                self?.lastError = failure
+                self?.revision += 1
             }
+            // One round for the whole queue, once the daemon has nothing left to obey.
             self?.commandTask = nil
+            self?.requestRefresh()
         }
     }
 
     private func nextCommand() -> WarpClient.Command? {
         pendingCommands.isEmpty ? nil : pendingCommands.removeFirst()
-    }
-
-    private func finished(failure: String?) {
-        lastError = failure
-        revision += 1
-        requestRefresh()
     }
 
     // MARK: Signing in
@@ -279,6 +286,7 @@ final class WarpStore: ObservableObject {
         signInAttempt = SignInAttempt(
             expires: .now + timing.signInWindow, officialAppWasRunning: wasRunning
         )
+        lastError = nil
         return true
     }
 

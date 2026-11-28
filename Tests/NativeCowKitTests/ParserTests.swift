@@ -115,6 +115,9 @@ struct ParserTolerance {
         #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":true}}"#)).switchLock == .locked)
         // Foundation would read the number 0 as `false`, which here means "you may turn it off".
         #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":0}}"#)).switchLock == .unknown)
+        // An override frees the switch too, so the same goes for it.
+        #expect(try WarpParser.override(json(#"{"set":1,"ends_in_secs":60}"#)).isSet == false)
+        #expect(try WarpParser.override(json(#"{"set":true,"ends_in_secs":60}"#)).isSet)
     }
 
     @Test
