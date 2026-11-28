@@ -1,0 +1,5 @@
+// The app's identity. SwiftPM does not read this file: Scripts/bundle.sh does, to write Info.plist.
+// Plain KEY = VALUE lines only, so an Xcode target could adopt the file unchanged.
+PRODUCT_BUNDLE_IDENTIFIER = com.github.yefimtsev.NativeCow
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1

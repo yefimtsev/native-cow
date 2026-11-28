@@ -1,0 +1,3 @@
+import NativeCowKit
+
+NativeCowApp.main()

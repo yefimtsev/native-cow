@@ -1,0 +1,22 @@
+{
+  "v4_endpoint": "192.0.2.1",
+  "v6_endpoint": "::",
+  "warp_is_on": true,
+  "secs_since_last_handshake": 2851,
+  "bytes_sent": 1072846,
+  "bytes_received": 455292,
+  "estimated_latency_ms": 15,
+  "estimated_loss": 0.00036580465,
+  "protocol": "MASQUE (HTTPS via UDP)",
+  "tls": {
+    "version": "TLSv1.3",
+    "curve": "P256Kyber768Draft00",
+    "cipher": "TLS_AES_256_GCM_SHA384",
+    "post_quantum_enabled": true,
+    "sni": "zt-masque.cloudflareclient.com"
+  },
+  "edge": {
+    "colo": "KBP",
+    "metal": "00m000"
+  }
+}

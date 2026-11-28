@@ -1,0 +1,11 @@
+{
+  "active_vnet_id": "00000000-0000-0000-0000-000000000000",
+  "virtual_networks": [
+    {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "name": "default",
+      "description": "Default network",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "settings": {
+    "always_on": true,
+    "switch_locked": false,
+    "operation_mode": "tunnel_only",
+    "disable_for_wifi": false,
+    "disable_for_ethernet": false,
+    "doh_hostname": "00000000000000000000000000000000.cloudflare-gateway.com",
+    "doh_resolver_ips": [
+      "192.0.2.1",
+      "192.0.2.1",
+      "2001:db8::1",
+      "2001:db8::1"
+    ],
+    "onboarding": true,
+    "split_tunnel_mode": "include",
+    "split_tunnel_hosts": [],
+    "split_tunnel_ips": [
+      {
+        "value": "192.0.2.0/24",
+        "description": "example"
+      },
+      {
+        "value": "198.51.100.0/24",
+        "description": ""
+      }
+    ],
+    "fallback_domains": [
+      {
+        "domain": "corp.example",
+        "description": "example",
+        "dns_servers": []
+      },
+      {
+        "domain": "intranet.example",
+        "description": "",
+        "dns_servers": [
+          "192.0.2.53"
+        ]
+      }
+    ],
+    "disable_auto_fallback": false,
+    "captive_portal_detection_enabled": true,
+    "captive_portal_firewall_off_secs": 180,
+    "support_url": "",
+    "organization": "acme",
+    "apple_connectivity_check_ips": [
+      "192.0.2.1/16"
+    ],
+    "allow_mode_switch": false,
+    "allow_updates": false,
+    "allowed_to_leave": true,
+    "profile_id": "00000000-0000-0000-0000-000000000000",
+    "lan_subnet_size": 24,
+    "allow_unrestricted_lan_override": false,
+    "warp_tunnel_protocol": "masque",
+    "service_recovery_task_enabled": false,
+    "emergency_disconnect": {
+      "disconnect": false,
+      "timestamp": "1970-01-01T00:00:00Z",
+      "poll_interval": {
+        "secs": 900,
+        "nanos": 0
+      },
+      "source": "Api",
+      "active_sources": 0
+    },
+    "register_interface_ip_with_dns": true,
+    "anycast_split_ips": {
+      "always_exclude": [
+        "192.0.2.1",
+        "2001:db8::1"
+      ],
+      "always_include": [
+        "192.0.2.1",
+        "2001:db8::1"
+      ]
+    },
+    "sccm_vpn_boundary_support": false,
+    "post_quantum_config": "enabled_with_downgrades",
+    "speed_test_settings": {
+      "include_servers": {
+        "throughput_base_url": "https://custom-inside-tunnel.h3.speed.cloudflare.com",
+        "turn_server_host_with_port": "192.0.2.1:3478",
+        "turn_cred_request_url": null
+      },
+      "include_ips": [
+        "192.0.2.1",
+        "2001:db8::1",
+        "192.0.2.1",
+        "2001:db8::1"
+      ],
+      "exclude_servers": {
+        "throughput_base_url": "https://custom-outside-tunnel.h3.speed.cloudflare.com",
+        "turn_server_host_with_port": "192.0.2.1:3478",
+        "turn_cred_request_url": null
+      },
+      "exclude_ips": [
+        "192.0.2.1",
+        "2001:db8::1"
+      ]
+    },
+    "enable_pmtud": true,
+    "enable_doh_mss_clamp": true,
+    "dns_policy": {
+      "doh_ips": [
+        "192.0.2.1",
+        "192.0.2.1",
+        "2001:db8::1",
+        "2001:db8::1"
+      ]
+    }
+  },
+  "sources": {
+    "always_on": "user_set",
+    "switch_locked": "override",
+    "operation_mode": "network_policy",
+    "disable_for_wifi": "default",
+    "disable_for_ethernet": "default",
+    "doh_hostname": "registration_defaults",
+    "doh_resolver_ips": "registration_defaults",
+    "onboarding": "default",
+    "split_tunnel_mode": "network_policy",
+    "split_tunnel_ips": "network_policy",
+    "split_tunnel_hosts": "network_policy",
+    "fallback_domains": "network_policy",
+    "disable_auto_fallback": "network_policy",
+    "captive_portal_detection_enabled": "network_policy",
+    "captive_portal_firewall_off_secs": "network_policy",
+    "support_url": "network_policy",
+    "organization": "user_set",
+    "allow_mode_switch": "network_policy",
+    "apple_connectivity_check_ips": "api_defaults",
+    "allow_updates": "network_policy",
+    "allowed_to_leave": "network_policy",
+    "profile_id": "network_policy",
+    "lan_subnet_size": "network_policy",
+    "allow_unrestricted_lan_override": "default",
+    "warp_tunnel_protocol": "network_policy",
+    "service_recovery_task_enabled": "default",
+    "emergency_disconnect": "override",
+    "register_interface_ip_with_dns": "network_policy",
+    "anycast_split_ips": "network_policy",
+    "sccm_vpn_boundary_support": "network_policy",
+    "post_quantum_config": "network_policy",
+    "speed_test_settings": "network_policy",
+    "enable_pmtud": "default",
+    "enable_doh_mss_clamp": "default",
+    "dns_policy": "network_policy"
+  }
+}
