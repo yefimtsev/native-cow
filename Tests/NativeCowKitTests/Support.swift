@@ -132,6 +132,8 @@ final class OfficialAppSpy {
     var running = false
     var opened = 0
     var signIns: [String] = []
+    /// How many times the store asked which instances to quit, and how many times it quit them.
+    var notedInstances = 0
     var quits = 0
 
     var app: OfficialApp {
@@ -145,7 +147,10 @@ final class OfficialAppSpy {
                 return true
             },
             isRunning: { self.running },
-            quit: { self.quits += 1 }
+            quitter: {
+                self.notedInstances += 1
+                return { self.quits += 1 }
+            }
         )
     }
 }

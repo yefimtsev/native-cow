@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Pre-commit hook: formats the staged Swift files with the pinned SwiftFormat, then lints them
-# with the pinned SwiftLint. Install once per clone:
+# Pre-commit hook: formats the staged Swift files with the pinned SwiftFormat, lints them with the
+# pinned SwiftLint, then runs the tests. Install once per clone:
 #   ln -s ../../Scripts/pre-commit.sh .git/hooks/pre-commit
 
 set -e
@@ -37,5 +37,9 @@ echo "Running SwiftLint on staged files..."
 # --strict turns warnings into failures: there is no CI here to catch what a warning lets through.
 echo "$STAGED_SWIFT_FILES" | tr '\n' '\0' | \
     xargs -0 mise exec -- swiftlint lint --strict --quiet --config .swiftlint.yml
+
+# Nothing else runs the tests: there is no CI.
+echo "Running tests..."
+swift test --quiet
 
 exit 0

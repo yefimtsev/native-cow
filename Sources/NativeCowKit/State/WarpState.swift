@@ -44,7 +44,9 @@ struct WarpState: Equatable, Sendable {
         switch phase {
         case .daemonDown: .daemonDown
         case .reauthRequired: .reauth
-        case .connected where isLocked: .locked(overrideEndsInSecs: overrideActive ? override?.endsInSecs : nil)
+        // An override is shown even if the daemon reports the switch as free while it runs.
+        case .connected where isLocked || overrideActive:
+            .locked(overrideEndsInSecs: overrideActive ? override?.endsInSecs : nil)
         case .paused: .paused
         case .connecting: .connecting(canCancel: canTurnOff)
         case .connected, .disconnected: nil

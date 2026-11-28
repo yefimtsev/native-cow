@@ -136,9 +136,14 @@ struct PopoverView: View {
         .padding(.vertical, 4)
     }
 
-    /// For actions that take the user somewhere else: the popover must not stay behind.
-    private func leaving(_ action: @escaping @MainActor () -> Void) -> () -> Void {
-        { action(); closePopover() }
+    /// For actions that take the user somewhere else: the popover must not stay behind. When the
+    /// action could not go anywhere, the popover stays to show why.
+    private func leaving(_ action: @escaping @MainActor () -> Bool) -> () -> Void {
+        {
+            if action() {
+                closePopover()
+            }
+        }
     }
 
     private func telemetry(_ stats: TunnelStats) -> some View {

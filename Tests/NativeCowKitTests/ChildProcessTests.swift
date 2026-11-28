@@ -77,6 +77,21 @@ struct RunningACommand {
         }
     }
 
+    /// Asked first: the child gets the chance to clean up, and says here that it was given it.
+    @Test
+    func aCommandThatTakesTooLongIsAskedToStopBeforeItIsKilled() async {
+        defer { pidFile.remove() }
+        await #expect(throws: ChildProcess.Failure.timedOut) {
+            try await sh(
+                #"trap 'echo asked > "$1"; exit 0' TERM; while :; do sleep 0.05; done"#,
+                timeout: .milliseconds(300), killAfter: .seconds(30)
+            )
+        }
+        await eventually("the command was asked to stop") {
+            (try? String(contentsOfFile: pidFile.path, encoding: .utf8)) == "asked\n"
+        }
+    }
+
     @Test
     func aCommandThatIgnoresBeingAskedToStopIsKilled() async {
         defer { pidFile.remove() }

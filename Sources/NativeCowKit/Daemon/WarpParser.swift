@@ -52,7 +52,7 @@ enum WarpParser {
     static func policy(_ data: Data) throws -> Policy {
         let settings = try object(data)["settings"] as? [String: Any] ?? [:]
         return Policy(
-            switchLock: (settings["switch_locked"] as? Bool).map { $0 ? .locked : .unlocked } ?? .unknown,
+            switchLock: switchLock(settings["switch_locked"]),
             allowModeSwitch: settings["allow_mode_switch"] as? Bool ?? false,
             allowedToLeave: settings["allowed_to_leave"] as? Bool ?? false,
             operationMode: settings["operation_mode"] as? String,
@@ -80,6 +80,13 @@ enum WarpParser {
     /// A failed command prints `{"code": …, "error": "…"}` on stderr.
     static func errorMessage(_ data: Data) -> String? {
         (try? object(data))?["error"] as? String
+    }
+
+    /// `as? Bool` also takes the numbers 0 and 1, and 0 would read as "you may turn it off".
+    /// This permission has to be an actual JSON boolean.
+    private static func switchLock(_ value: Any?) -> Policy.SwitchLock {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return .unknown }
+        return number.boolValue ? .locked : .unlocked
     }
 
     private static func object(_ data: Data) throws -> [String: Any] {

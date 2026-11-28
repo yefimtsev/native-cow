@@ -10,7 +10,9 @@ struct OfficialApp: Sendable {
     /// Opens the organization's sign-in page in the default browser. False when there is no such page.
     var openSignIn: @MainActor @Sendable (_ organization: String) -> Bool
     var isRunning: @MainActor @Sendable () -> Bool
-    var quit: @MainActor @Sendable () -> Void
+    /// Notes the instances running now and returns what quits exactly those. One launched later is
+    /// somebody else's and stays up.
+    var quitter: @MainActor @Sendable () -> @MainActor () -> Void
 }
 
 extension OfficialApp {
@@ -27,11 +29,14 @@ extension OfficialApp {
             return NSWorkspace.shared.open(url)
         },
         isRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty },
-        quit: { NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).forEach { $0.terminate() } }
+        quitter: {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            return { running.forEach { $0.terminate() } }
+        }
     )
 
     /// Does nothing and reports success. For previews and renders.
-    static let inert = OfficialApp(open: { true }, openSignIn: { _ in true }, isRunning: { false }, quit: {})
+    static let inert = OfficialApp(open: { true }, openSignIn: { _ in true }, isRunning: { false }, quitter: { {} })
 
     /// The organization's name comes from the daemon and becomes a host name, so it has to be exactly
     /// one DNS label: anything else could point the browser at another site.

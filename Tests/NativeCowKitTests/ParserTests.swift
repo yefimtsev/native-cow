@@ -113,6 +113,8 @@ struct ParserTolerance {
     func aMissingLockIsUnknownNotUnlocked() throws {
         #expect(try WarpParser.policy(json(#"{"settings":{}}"#)).switchLock == .unknown)
         #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":true}}"#)).switchLock == .locked)
+        // Foundation would read the number 0 as `false`, which here means "you may turn it off".
+        #expect(try WarpParser.policy(json(#"{"settings":{"switch_locked":0}}"#)).switchLock == .unknown)
     }
 
     @Test

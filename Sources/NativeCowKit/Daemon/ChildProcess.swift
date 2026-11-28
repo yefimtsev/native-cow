@@ -44,26 +44,31 @@ enum ChildProcess {
         }
 
         do {
-            return try await withThrowingTaskGroup(of: Data.self) { group in
-                defer { group.cancelAll() }
-                group.addTask {
-                    async let collectedOutput = collect(output)
-                    async let collectedErrors = collect(errorOutput)
-                    for await _ in exits {}
-                    let (data, errors) = await (collectedOutput, collectedErrors)
-                    // A cancelled wait returns early with part of the output: never pass that off as all of it.
-                    try Task.checkCancellation()
-                    guard process.terminationStatus == 0 else {
-                        throw Failure.exited(status: process.terminationStatus, output: data, errorOutput: errors)
+            return try await withTaskCancellationHandler {
+                try await withThrowingTaskGroup(of: Data.self) { group in
+                    defer { group.cancelAll() }
+                    group.addTask {
+                        async let collectedOutput = collect(output)
+                        async let collectedErrors = collect(errorOutput)
+                        for await _ in exits {}
+                        let (data, errors) = await (collectedOutput, collectedErrors)
+                        // A cancelled wait returns early with part of the output: never pass that off as all of it.
+                        try Task.checkCancellation()
+                        guard process.terminationStatus == 0 else {
+                            throw Failure.exited(status: process.terminationStatus, output: data, errorOutput: errors)
+                        }
+                        return data
                     }
+                    group.addTask {
+                        try await Task.sleep(for: timeout)
+                        throw Failure.timedOut
+                    }
+                    guard let data = try await group.next() else { throw CancellationError() }
                     return data
                 }
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw Failure.timedOut
-                }
-                guard let data = try await group.next() else { throw CancellationError() }
-                return data
+            } onCancel: {
+                // At once, not after the group has unwound: a quitting app does not wait for that.
+                stop(process, killAfter: grace)
             }
         } catch {
             stop(process, killAfter: grace)

@@ -58,7 +58,7 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
    If multiple conditions apply simultaneously, highest priority wins:
    1. **Daemon not running / `warp-cli` missing** (destructive tint) — `Retry` + `Open Cloudflare WARP`.
    2. **Re-auth required** (warning tint) — `Sign In…` primary button.
-   3. **Switch locked by org** (neutral tint, lock glyph) — `Open Cloudflare WARP`, where the override code is entered. NativeCow does not take the code itself: `warp-cli override unlock <CODE>` accepts it only as an argument, and arguments are visible to every local user in the process list. When an override is active (`override show`), banner shows remaining override time instead.
+   3. **Switch locked by org, or an override running** (neutral tint, lock glyph) — `Open Cloudflare WARP`, where the override code is entered. NativeCow does not take the code itself: `warp-cli override unlock <CODE>` accepts it only as an argument, and arguments are visible to every local user in the process list. When an override is active (`override show`), banner shows remaining override time instead.
    4. **Org auto-reconnect pending** (info tint) — live countdown if the daemon exposes remaining seconds, otherwise honest copy (`Org policy will reconnect automatically`) + `Connect Now`.
 3. **Telemetry strip (Connected only):**
    - Collapsed (default): one row in the system font `COLO · <latency> ms` on left, `<protocol> · PQ` (if `post_quantum_enabled`) + disclosure chevron on right.
@@ -108,6 +108,7 @@ The organization's timer is `auto_connect` inside the `SettingsChanged` status p
 3. User completes SSO in the browser; the callback redirects to `com.cloudflare.warp://…`, briefly waking `Cloudflare WARP.app` so it delivers the token to the daemon.
 4. NativeCow's `warp-cli -l -j status` stream observes `Connected`.
 5. If **Auto-close Cloudflare WARP after sign-in** is enabled (ON by default) and NativeCow initiated the sign-in flow, NativeCow waits ~2 s for handshake stability and calls `NSRunningApplication.terminate()` on `com.cloudflare.1dot1dot1dot1.macos`.
+   The close is skipped when the official app was already running before the sign-in, when the connection comes more than 10 minutes after it, when the user opens the official app through NativeCow, or when the tunnel drops during the 2 s. Only the instances running when the tunnel came up are terminated.
 6. Fallback link in the banner while waiting: `Open Cloudflare WARP` (for orgs whose login URL differs or requires first-time registration).
 
 *Deferred post-v1 experiment:* Registering `com.cloudflare.warp` directly on NativeCow and passing the callback URL to `warp-cli registration token <URL>`. Excluded from v1 because Cloudflare WARP updates reclaim the Launch Services handler.
@@ -147,10 +148,12 @@ Not built yet:
 ## 8. Data Flow (No Polling)
 
 - **Continuous stream:** Single managed `Process` running `warp-cli -l -j status` (auto-restarted with backoff if the daemon restarts). Drives the menu bar icon, state machine, and notifications.
-- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, when the status stream transitions and after every command. One read runs at a time; requests that arrive meanwhile share one follow-up read. A status is shown as soon as it arrives, without waiting for the reads.
+- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, when the status stream transitions and after every command. One round of reads runs at a time; requests that arrive meanwhile share one follow-up round. A status is shown as soon as it arrives, without waiting for the reads.
+- **Stale answers:** a round of reads is dropped whole if the tunnel went down, the daemon went away, or a command was asked for or finished while it ran. Whatever outdated it has already asked for the next round.
+- **After a daemon restart** the lock and the override are unknown until read again.
 - **Commands** run one at a time, in the order they were asked for.
 - **Bounded:** every `warp-cli` call other than the stream has 10 s to exit and close its output. A call that runs over, or whose task is cancelled, gets SIGTERM, and SIGKILL if it is still running 2 s later.
-- **Errors:** the message of a failed command stays under the header until a command succeeds or the tunnel changes phase.
+- **Errors:** the message of a failed command stays under the header until a command succeeds or the phase changes, including to "Daemon Stopped". An action that could not leave the popover (the official app is not installed) keeps it open so the message is seen.
 - **Resilient decoding:** All JSON decoding lives in one parser module tested against recorded fixtures; unknown fields and enum cases degrade gracefully rather than crashing or blanking the UI.
 
 ---

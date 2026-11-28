@@ -98,6 +98,12 @@ struct StateRules {
     }
 
     @Test
+    func aRunningOverrideIsShownEvenIfTheSwitchReadsAsFree() {
+        let state = WarpState.previewConnected.with { $0.override = Override(isSet: true, endsInSecs: 600) }
+        #expect(state.banner == .locked(overrideEndsInSecs: 600))
+    }
+
+    @Test
     func lockOnlyShowsWhileConnected() {
         let state = WarpState.previewDisconnected.with { $0.policy?.switchLock = .locked }
         #expect(state.banner == nil)

@@ -35,7 +35,7 @@ mise exec -- swiftformat .                         # format everything
 mise exec -- swiftlint lint --strict               # lint everything
 ```
 
-The pre-commit hook formats the staged Swift files and refuses the commit on any lint finding.
+The pre-commit hook formats the staged Swift files, refuses the commit on any lint finding, then runs the tests.
 There is no CI, so the hook is the only gate.
 
 ## Layout

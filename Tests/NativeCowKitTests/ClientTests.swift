@@ -158,7 +158,10 @@ struct LiveDaemon {
     @Test
     func everyReadAnswersWithSomethingTheParserKnows() async throws {
         #expect(try await client.registration().accountType != nil)
-        #expect(try await client.policy().operationMode != nil)
+        let policy = try await client.policy()
+        #expect(policy.operationMode != nil)
+        // Unknown here means the key was renamed: the switch would be stuck on with no reason shown.
+        #expect(policy.switchLock != .unknown)
         #expect(try await client.virtualNetworks() != VirtualNetworks())
         _ = try await client.override()
     }
