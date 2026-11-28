@@ -13,25 +13,43 @@ Only two states were recorded from a live daemon, connected and switched off. Th
 A Swift package with no Xcode project. Built and tested with Swift 6.4 (Xcode 27.2).
 
 ```sh
-swift test                    # parser and state rules, against recorded fixtures
+swift test                    # rules, store and parser against recorded fixtures; the process runner against /bin/sh
 open "$(Scripts/bundle.sh)"   # builds .build/NativeCow.app and launches it
 ```
 
 `swift build` alone produces a bare executable. It runs, but Launch at Login needs an app bundle, so use the script.
 
+`LIVE=1 swift test --filter LiveDaemon` asks the daemon on this Mac instead of the fixtures. It only reads, so it is safe on a working tunnel.
+
 To see the UI without launching it, `RENDER_DIR=/tmp/cow swift test --filter Render` writes a PNG of every popover state, the menu bar icons and the settings pane, in dark and light.
 For live previews, open `Package.swift` in Xcode.
+
+## Format and lint
+
+SwiftFormat and SwiftLint are pinned in `mise.toml`; `.swiftformat` and `.swiftlint.yml` hold the rules.
+
+```sh
+mise install                                       # once: installs the pinned versions
+ln -s ../../Scripts/pre-commit.sh .git/hooks/pre-commit   # once per clone
+mise exec -- swiftformat .                         # format everything
+mise exec -- swiftlint lint --strict               # lint everything
+```
+
+The pre-commit hook formats the staged Swift files and refuses the commit on any lint finding.
+There is no CI, so the hook is the only gate.
 
 ## Layout
 
 `Sources/NativeCowKit` holds everything; `Sources/NativeCow` is three lines that start the app.
 
-- `Daemon`: the way out of the process. `WarpCLI` runs `warp-cli`, `WarpParser` is the only file that reads its JSON, `OfficialApp` is the official client the sign-in flow needs.
+- `Daemon`: everything about `warp-cli`. `ChildProcess` is the only code that spawns a process, `WarpClient` owns the command lines, `WarpParser` is the only file that reads the JSON, `WarpModels` are the values they produce.
+- `System`: the rest of macOS. `OfficialApp` is the official client the sign-in flow needs, `LoginItem` is launch at login, `Preferences` names the app's own settings.
 - `State`: `WarpState` holds the rules that turn daemon facts into what is on screen, `WarpStore` follows the status stream and performs actions.
 - `UI`: the popover, the settings pane and the menu bar icon.
-- `App`: the scenes.
+- `App`: the scenes, and the one place that wires the real daemon, official app and login item into the store and the views.
 
-`WarpCLI` and `OfficialApp` are values of closures, so tests drive the store with a scripted daemon and previews run without one.
+`WarpClient`, `OfficialApp` and `LoginItem` are values of closures, so tests drive the store with a scripted daemon and previews run without one.
+Dependencies point one way: `UI` reads `State`, `State` calls `Daemon` and `System`, and nothing below `App` creates a live dependency.
 
 Outside the sources:
 

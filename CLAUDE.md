@@ -18,12 +18,22 @@ NativeCow only talks to the daemon through `warp-cli`.
 - An organization can lock the switch: read `switch_locked` and `allow_mode_switch` before showing a control.
 - Consumer-only commands (trusted Wi-Fi, families, tunnel protocol) do not apply to `team` accounts.
 - First registration and Access re-auth need the browser flow; `warp-cli` does not cover them.
+- `override unlock <CODE>` takes the code only as an argument, so the app does not offer it: arguments show up in `ps`.
 
 ## Build
 
 A Swift package, no Xcode project. Commands are in [README.md](README.md).
 `swift build` stamps the binary with SDK 13.0, the deployment target, instead of the installed SDK (`xcrun vtool -show-build`).
 `Scripts/bundle.sh` restamps it; run the app through that script, not the bare binary.
+
+SwiftFormat and SwiftLint are pinned in `mise.toml` and run by the pre-commit hook and the hooks in `.claude/`.
+Before a commit: `mise exec -- swiftformat .` and `mise exec -- swiftlint lint --strict`.
+
+## Process rules
+
+- `ChildProcess` is the only place that creates a `Process`.
+- Read pipes with `readabilityHandler`, never `FileHandle.bytes`: all `bytes` reads in a process queue behind one another, so the long-lived status stream would stall every command.
+- Live dependencies (`.live`) are created in `NativeCowApp` only.
 
 ## Constraints
 

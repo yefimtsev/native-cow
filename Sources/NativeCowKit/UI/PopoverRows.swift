@@ -3,8 +3,9 @@ import SwiftUI
 // The pieces the popover is assembled from: menu-style rows and the way out of the window.
 
 /// MenuBarExtra has no API to close its own window, and the window stays up when a click inside it
-/// opens something else. The click that got us here came through that window, so close that one.
-@MainActor func closePopover() {
+/// opens something else. The click or key press that got us here came through that window, so close that one.
+@MainActor
+func closePopover() {
     NSApp.currentEvent?.window?.close()
 }
 
@@ -17,7 +18,8 @@ struct MenuRowLabel: View {
         HStack {
             Text(title)
             Spacer()
-            Text(shortcut).foregroundStyle(.tertiary)
+            // The button's own keyboard shortcut is already announced.
+            Text(shortcut).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
         .modifier(RowHighlight())
     }
@@ -43,26 +45,37 @@ struct RowHighlight: ViewModifier {
 }
 
 /// Opens the Settings scene and brings it forward: a menu bar app is never the active app on its own.
+/// A plain button, so a click, ⌘, and VoiceOver all take the same path.
 struct SettingsRow: View {
-    private let label = MenuRowLabel(title: "Settings…", shortcut: "⌘,")
-
     var body: some View {
         if #available(macOS 14, *) {
-            SettingsLink { label }
-                .keyboardShortcut(",")
-                .simultaneousGesture(TapGesture().onEnded {
-                    NSApp.activate(ignoringOtherApps: true)
-                    closePopover()
-                })
+            OpenSettingsRow()
         } else {
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                closePopover()
-            } label: {
-                label
-            }
-            .keyboardShortcut(",")
+            SettingsButton { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
         }
+    }
+}
+
+@available(macOS 14, *)
+private struct OpenSettingsRow: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        SettingsButton { openSettings() }
+    }
+}
+
+private struct SettingsButton: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button {
+            NSApp.activate(ignoringOtherApps: true)
+            open()
+            closePopover()
+        } label: {
+            MenuRowLabel(title: "Settings…", shortcut: "⌘,")
+        }
+        .keyboardShortcut(",")
     }
 }

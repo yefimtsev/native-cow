@@ -20,7 +20,7 @@ struct WarpState: Equatable, Sendable {
         case reauth
         case locked(overrideEndsInSecs: Int?)
         case paused
-        case connecting
+        case connecting(canCancel: Bool)
     }
 
     var phase: Phase {
@@ -28,7 +28,9 @@ struct WarpState: Equatable, Sendable {
         // shortcut: "RegistrationMissing" and "Paused" are reason names read out of the warp-cli binary,
         // never seen live; check them against a recorded fixture once those states are captured.
         // The org's auto-reconnect timer is `auto_connect` in the SettingsChanged payload, not read yet.
-        if status?.reason == "RegistrationMissing" { return .reauthRequired }
+        if status?.reason == "RegistrationMissing" {
+            return .reauthRequired
+        }
         switch status?.connection {
         case .connected: return .connected
         case .connecting: return .connecting
@@ -44,7 +46,7 @@ struct WarpState: Equatable, Sendable {
         case .reauthRequired: .reauth
         case .connected where isLocked: .locked(overrideEndsInSecs: overrideActive ? override?.endsInSecs : nil)
         case .paused: .paused
-        case .connecting: .connecting
+        case .connecting: .connecting(canCancel: canTurnOff)
         case .connected, .disconnected: nil
         }
     }
@@ -61,32 +63,56 @@ struct WarpState: Equatable, Sendable {
     }
 
     /// `registration show` is the authority; `settings list` repeats the name and survives longer.
-    var organization: String? { registration?.organization ?? policy?.organization }
+    var organization: String? {
+        registration?.organization ?? policy?.organization
+    }
 
     var subtitle: String? {
         guard let organization else { return nil }
         return registration?.isTeam == false ? organization : "\(organization) · Zero Trust"
     }
 
-    var toggleIsOn: Bool { phase == .connected || phase == .connecting }
+    var toggleIsOn: Bool {
+        phase == .connected || phase == .connecting
+    }
 
     var toggleEnabled: Bool {
         switch phase {
         case .daemonDown, .reauthRequired: false
-        case .connected: !isLocked || overrideActive
-        case .connecting, .paused, .disconnected: true
+        case .connected, .connecting: canTurnOff
+        // Nothing is offered before the daemon has said where the tunnel stands.
+        case .paused, .disconnected: status != nil
         }
     }
 
-    var showsTelemetry: Bool { phase == .connected && stats != nil }
-    var showsModePicker: Bool { policy?.allowModeSwitch == true }
-    var showsVnetPicker: Bool { (vnets?.networks.count ?? 0) > 1 }
+    /// Stats with nothing in them (a shape the parser did not recognise) would draw an empty row.
+    var showsTelemetry: Bool {
+        phase == .connected && stats != nil && stats != TunnelStats()
+    }
 
-    private var isLocked: Bool { policy?.switchLocked == true }
-    private var overrideActive: Bool { override?.isSet == true }
+    var showsModePicker: Bool {
+        policy?.allowModeSwitch == true
+    }
+
+    var showsVnetPicker: Bool {
+        (vnets?.networks.count ?? 0) > 1
+    }
+
+    /// Turning the tunnel off is the organization's call, so it waits until the policy has been read.
+    private var canTurnOff: Bool {
+        policy != nil && (!isLocked || overrideActive)
+    }
+
+    private var isLocked: Bool {
+        policy?.switchLocked == true
+    }
+
+    private var overrideActive: Bool {
+        override?.isSet == true
+    }
 }
 
-// One state per row of the states matrix in docs/ui.md §4, for previews and tests.
+/// One state per row of the states matrix in docs/ui.md §4, for previews and tests.
 extension WarpState {
     static let previewConnected = WarpState(
         status: WarpStatus(connection: .connected, reason: "NetworkHealthy"),

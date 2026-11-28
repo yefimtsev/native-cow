@@ -4,19 +4,22 @@ import AppKit
 /// only when something needs the user.
 enum MenuBarIcon {
     /// The bare glyph as a template, for use inside the popover.
-    static var glyph: NSImage { image(for: .connected) }
+    static var glyph: NSImage {
+        image(for: .connected)
+    }
 
     static func image(for phase: WarpState.Phase) -> NSImage {
-        let (opacity, dot, slashed): (CGFloat, NSColor?, Bool) =
+        let (opacity, dot): (CGFloat, NSColor?) =
             switch phase {
-            case .connected: (1, nil, false)
+            case .connected: (1, nil)
             // shortcut: static half opacity; docs/ui.md also allows a pulse when Reduce Motion is off.
-            case .connecting: (0.5, nil, false)
-            case .disconnected: (0.38, nil, false)
-            case .daemonDown: (0.38, .systemRed, true)
-            case .reauthRequired: (0.65, .systemOrange, false)
-            case .paused: (0.55, .systemBlue, false)
+            case .connecting: (0.5, nil)
+            case .disconnected: (0.38, nil)
+            case .daemonDown: (0.38, .systemRed)
+            case .reauthRequired: (0.65, .systemOrange)
+            case .paused: (0.55, .systemBlue)
             }
+        let slashed = phase == .daemonDown
 
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -62,7 +65,9 @@ enum MenuBarIcon {
     /// Placeholder art: a cow head (horns, ears, eyes, muzzle) in an 18 pt box with y pointing down.
     /// Drawn for the left half and mirrored.
     private static func cow() -> [NSBezierPath] {
-        func point(_ x: CGFloat, _ y: CGFloat, mirrored: Bool) -> NSPoint { NSPoint(x: mirrored ? 18 - x : x, y: y) }
+        func point(_ x: CGFloat, _ y: CGFloat, mirrored: Bool) -> NSPoint {
+            NSPoint(x: mirrored ? 18 - x : x, y: y)
+        }
 
         let head = NSBezierPath()
         // Even-odd: the eyes and the muzzle are holes, the nostrils inside the muzzle are solid again.

@@ -1,0 +1,161 @@
+import Foundation
+@testable import NativeCowKit
+import Testing
+
+/// Fixtures were recorded from WARP 2026.8.2115.0 on a `team` account and redacted.
+func fixture(_ name: String) throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
+    return try Data(contentsOf: url)
+}
+
+/// Waits for something that happens on its own time. Fails the test instead of hanging.
+@MainActor
+func eventually(
+    _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
+) async {
+    for _ in 0 ..< 400 where !condition() {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(condition(), what, sourceLocation: sourceLocation)
+}
+
+/// A scripted daemon: a reply per read, a hand-fed status stream, a record of what was asked.
+@MainActor
+final class FakeDaemon {
+    enum Read: Equatable {
+        case policy, registration, virtualNetworks, override, tunnelStats
+    }
+
+    // A read with no reply fails.
+    var policy: Policy?
+    var registration: Registration?
+    var virtualNetworks: VirtualNetworks?
+    var override: Override?
+    var tunnelStats: TunnelStats?
+    /// Commands the daemon refuses, with what it says.
+    var refusals: [WarpClient.Command: String] = [:]
+    /// Commands that take a while to run.
+    var slow: Set<WarpClient.Command> = []
+
+    private(set) var reads: [Read] = []
+    private(set) var sent: [WarpClient.Command] = []
+    private(set) var streamsOpened = 0
+    private(set) var streamsClosed = 0
+    private var stream: AsyncThrowingStream<WarpStatus, Error>.Continuation?
+    private var holdingReads = false
+    private var heldReads: [CheckedContinuation<Void, Never>] = []
+
+    var isStreaming: Bool {
+        stream != nil
+    }
+
+    func report(_ status: WarpStatus) {
+        stream?.yield(status)
+    }
+
+    func endStream() {
+        stream?.finish()
+        stream = nil
+    }
+
+    /// Reads started from now on do not answer until `releaseReads()`.
+    func holdReads() {
+        holdingReads = true
+    }
+
+    func releaseReads() {
+        holdingReads = false
+        heldReads.forEach { $0.resume() }
+        heldReads = []
+    }
+
+    func count(of read: Read) -> Int {
+        reads.count { $0 == read }
+    }
+
+    /// A reply for every read, from the recorded fixtures.
+    func answerFromFixtures() throws {
+        policy = try WarpParser.policy(fixture("settings-list"))
+        registration = try WarpParser.registration(fixture("registration-show"))
+        virtualNetworks = try WarpParser.virtualNetworks(fixture("vnet"))
+        override = try WarpParser.override(fixture("override-show"))
+        tunnelStats = try WarpParser.tunnelStats(fixture("tunnel-stats"))
+    }
+
+    var client: WarpClient {
+        WarpClient(
+            statuses: { [self] in
+                let (statuses, continuation) = AsyncThrowingStream<WarpStatus, Error>.makeStream()
+                continuation.onTermination = { _ in Task { @MainActor in self.streamsClosed += 1 } }
+                Task { @MainActor in
+                    self.streamsOpened += 1
+                    self.stream = continuation
+                }
+                return statuses
+            },
+            tunnelStats: { [self] in try await answer(.tunnelStats) { self.tunnelStats } },
+            registration: { [self] in try await answer(.registration) { self.registration } },
+            policy: { [self] in try await answer(.policy) { self.policy } },
+            virtualNetworks: { [self] in try await answer(.virtualNetworks) { self.virtualNetworks } },
+            override: { [self] in try await answer(.override) { self.override } },
+            send: { [self] command in try await run(command) }
+        )
+    }
+
+    /// The reply is looked up when the read finishes, so a held read answers with what is scripted by then.
+    private func answer<Value>(_ read: Read, _ reply: @MainActor () -> Value?) async throws -> Value {
+        reads.append(read)
+        if holdingReads {
+            await withCheckedContinuation { heldReads.append($0) }
+        }
+        guard let value = reply() else { throw WarpClient.Failure(errorDescription: "no reply scripted") }
+        return value
+    }
+
+    private func run(_ command: WarpClient.Command) async throws {
+        if slow.contains(command) {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        sent.append(command)
+        if let message = refusals[command] {
+            throw WarpClient.Failure(errorDescription: message)
+        }
+    }
+}
+
+@MainActor
+final class OfficialAppSpy {
+    var installed = true
+    var running = false
+    var opened = 0
+    var signIns: [String] = []
+    var quits = 0
+
+    var app: OfficialApp {
+        OfficialApp(
+            open: {
+                self.opened += 1
+                return self.installed
+            },
+            openSignIn: {
+                self.signIns.append($0)
+                return true
+            },
+            isRunning: { self.running },
+            quit: { self.quits += 1 }
+        )
+    }
+}
+
+extension WarpStore.Timing {
+    /// Nothing in a test waits for a real delay.
+    static let instant = WarpStore.Timing(
+        firstRetry: .milliseconds(1), longestRetry: .milliseconds(1), signInWindow: .seconds(600), closeDelay: .zero
+    )
+}
+
+extension WarpStatus {
+    static let connected = WarpStatus(connection: .connected, reason: "NetworkHealthy")
+    static let connecting = WarpStatus(connection: .connecting, reason: "EstablishingConnection")
+    static let disconnected = WarpStatus(connection: .disconnected, reason: "SettingsChanged")
+}

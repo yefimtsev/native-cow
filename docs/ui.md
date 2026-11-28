@@ -53,12 +53,12 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 
 1. **Header row (always visible):**
    - Left: status badge (the glyph on a semantic colour), concise state title, muted `<organization> · Zero Trust` subtitle.
-   - Right: native macOS `Toggle`. When `switch_locked == true` and connected, toggle stays **ON** and disabled. When daemon is down, toggle stays **OFF** and disabled.
+   - Right: native macOS `Toggle`. When `switch_locked == true` and connected or connecting, toggle stays **ON** and disabled. When daemon is down, toggle stays **OFF** and disabled. Until the first status has arrived the toggle is disabled, and turning off also waits for `settings list`: the lock is not known before that.
 2. **Contextual banner (conditional, at most one shown):**
    If multiple conditions apply simultaneously, highest priority wins:
    1. **Daemon not running / `warp-cli` missing** (destructive tint) — `Retry` + `Open Cloudflare WARP`.
    2. **Re-auth required** (warning tint) — `Sign In…` primary button.
-   3. **Switch locked by org** (neutral tint, lock glyph) — `Unlock…` reveals an inline secure/code field that runs `warp-cli override unlock <CODE>`. When an override is active (`override show`), banner shows remaining override time instead.
+   3. **Switch locked by org** (neutral tint, lock glyph) — `Open Cloudflare WARP`, where the override code is entered. NativeCow does not take the code itself: `warp-cli override unlock <CODE>` accepts it only as an argument, and arguments are visible to every local user in the process list. When an override is active (`override show`), banner shows remaining override time instead.
    4. **Org auto-reconnect pending** (info tint) — live countdown if the daemon exposes remaining seconds, otherwise honest copy (`Org policy will reconnect automatically`) + `Connect Now`.
 3. **Telemetry strip (Connected only):**
    - Collapsed (default): one row in the system font `COLO · <latency> ms` on left, `<protocol> · PQ` (if `post_quantum_enabled`) + disclosure chevron on right.
@@ -86,7 +86,7 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 | 2 | **Connecting** | `status: "Connecting"` | Amber dot/spinner, `Connecting…`, transitional toggle | `Connecting to tunnel…` + `Cancel` (if unlocked) |
 | 3 | **Disconnected** | `status: "Disconnected"` (manual, no pending auto-reconnect) | Gray dot, `Disconnected`, toggle OFF | None; telemetry hidden |
 | 4 | **Daemon not running** | `warp-cli` IPC/socket error or binary missing | Red dot, `Daemon Stopped`, toggle OFF (disabled) | Destructive banner: `WARP daemon isn't running` + `Retry` / `Open Cloudflare WARP` |
-| 5 | **Switch locked** | `settings.switch_locked == true` | Green dot, `Connected`, toggle ON (disabled) | Neutral banner with lock icon: `Locked by organization` + `Unlock…` (inline code entry for `override unlock`) |
+| 5 | **Switch locked** | `settings.switch_locked == true` | Green dot, `Connected`, toggle ON (disabled) | Neutral banner with lock icon: `Locked by organization` + `Open Cloudflare WARP` (the code is entered there) |
 | 6 | **Re-auth required** | `RegistrationMissing` / Access session expired status | Amber dot, `Sign-In Required`, toggle OFF | Warning banner: `Access session expired` + `Sign In…` |
 | 7 | **Org auto-reconnect** | `Disconnected` with reason `Paused` (see note) | Gray/blue dot, `Paused`, toggle OFF | Info banner: countdown (if available) or `Org policy will reconnect automatically` + `Connect Now` |
 
@@ -130,7 +130,7 @@ One pane, no tabs: the window holds two switches and a read-only summary, which 
 - **Launch at Login** (`SMAppService.mainApp`).
 - **Browser sign-in:** toggle *Close Cloudflare WARP after signing in* (ON by default), with a line explaining why the official app appears.
 - **Organization:** name and account type, then read-only rows from `warp-cli -j settings list`: `switch_locked`, `operation_mode`, `allow_mode_switch`, `allowed_to_leave`, split-tunnel mode and entry counts. `always_on` is not listed: it is the switch.
-- **Client:** whether `warp-cli` was found, and its path.
+- **Client:** whether the daemon is answering, and the path of `warp-cli`.
 
 Not built yet:
 
@@ -145,7 +145,9 @@ Not built yet:
 ## 8. Data Flow (No Polling)
 
 - **Continuous stream:** Single managed `Process` running `warp-cli -l -j status` (auto-restarted with backoff if the daemon restarts). Drives the menu bar icon, state machine, and notifications.
-- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, and `override show` when the popover opens and when the status stream transitions.
+- **On-demand reads:** Run `-j tunnel stats`, `-j settings list`, `-j registration show`, `-j vnet` and `-j override show` when the popover opens, when the status stream transitions and after every command. One read runs at a time; requests that arrive meanwhile share one follow-up read. A status is shown as soon as it arrives, without waiting for the reads.
+- **Commands** run one at a time, in the order they were asked for.
+- **Bounded:** every `warp-cli` call other than the stream is terminated after 10 s.
 - **Resilient decoding:** All JSON decoding lives in one parser module tested against recorded fixtures; unknown fields and enum cases degrade gracefully rather than crashing or blanking the UI.
 
 ---
@@ -154,5 +156,5 @@ Not built yet:
 
 Two alternatives were evaluated and rejected as the primary UI, but remain easy to preview against the decoupled state store:
 
-- **Variant A (`MenuBarExtra(.menu)`):** Strict `NSMenu`. Rejected as primary because it cannot host a native `Toggle`, inline `override unlock` input, or live countdown banner without spawning extra dialogs.
+- **Variant A (`MenuBarExtra(.menu)`):** Strict `NSMenu`. Rejected as primary because it cannot host a native `Toggle` or a live countdown banner without spawning extra dialogs.
 - **Variant C (Minimal `.window` + floating Inspector `⌘I`):** Rejected as primary because glancing at `KBP · 11 ms · MASQUE` should not require opening a second window.

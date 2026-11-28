@@ -6,12 +6,12 @@ import SwiftUI
 struct PopoverView: View {
     @ObservedObject var store: WarpStore
     @State private var detailsExpanded = false
-    @State private var unlockCode: String?
 
-    private static let modes = ["warp", "doh", "warp+doh", "dot", "warp+dot", "proxy", "tunnel_only"]
     private static let inset: CGFloat = 14
 
-    private var state: WarpState { store.state }
+    private var state: WarpState {
+        store.state
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -82,42 +82,44 @@ struct PopoverView: View {
         switch banner {
         case .daemonDown:
             card("WARP daemon isn't running", symbol: "exclamationmark.octagon.fill", tint: .red) {
-                Button("Retry", action: store.retry)
-                Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
+                HStack {
+                    Button("Retry", action: store.retry)
+                    Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
+                }
             }
         case .reauth:
             card("Access session expired", symbol: "person.crop.circle.badge.exclamationmark", tint: .orange) {
-                Button("Sign In…", action: leaving(store.signIn)).buttonStyle(.borderedProminent)
-                Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
-            }
-        case .locked(let endsInSecs?):
-            card("Override active, ends in \(Self.duration(endsInSecs))", symbol: "lock.open.fill", tint: .secondary) {}
-        case .locked(nil):
-            card("Locked by organization", symbol: "lock.fill", tint: .secondary) {
-                if let code = unlockCode {
-                    SecureField("Override code", text: Binding(get: { code }, set: { unlockCode = $0 }))
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(submitUnlock)
-                    Button("Unlock", action: submitUnlock).disabled(code.isEmpty)
-                } else {
-                    Button("Unlock…") { unlockCode = "" }
+                HStack {
+                    Button("Sign In…", action: leaving(store.signIn)).buttonStyle(.borderedProminent)
+                    Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
                 }
+            }
+        case let .locked(endsInSecs?):
+            card("Override active, ends in \(Self.duration(endsInSecs))", symbol: "lock.open.fill", tint: .secondary)
+        case .locked(nil):
+            // The override code is entered in the official app: warp-cli takes it only as an
+            // argument, which any local user can read from the process list.
+            card("Locked by organization", symbol: "lock.fill", tint: .secondary) {
+                Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
             }
         case .paused:
             // docs/ui.md says "Org policy will reconnect"; the pause may also be the user's own, so no blame.
             card("Will reconnect automatically", symbol: "clock.fill", tint: .blue) {
                 Button("Connect Now") { store.setConnected(true) }
             }
-        case .connecting:
+        case let .connecting(canCancel):
             card("Connecting to tunnel…", symbol: "arrow.triangle.2.circlepath", tint: .orange) {
-                Button("Cancel") { store.setConnected(false) }
+                if canCancel {
+                    Button("Cancel") { store.setConnected(false) }
+                }
             }
         }
     }
 
-    /// A tinted card: what is wrong, then what the user can do about it.
+    /// A tinted card: what is wrong, then what the user can do about it. Without actions it is one line:
+    /// a stack leaves no gap for content that is not there.
     private func card(
-        _ text: String, symbol: String, tint: Color, @ViewBuilder actions: () -> some View
+        _ text: String, symbol: String, tint: Color, @ViewBuilder actions: () -> some View = { EmptyView() }
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {
@@ -125,7 +127,7 @@ struct PopoverView: View {
             } icon: {
                 Image(systemName: symbol).foregroundStyle(tint)
             }
-            HStack(content: actions).controlSize(.small)
+            actions().controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
@@ -139,27 +141,20 @@ struct PopoverView: View {
         { action(); closePopover() }
     }
 
-    private func submitUnlock() {
-        guard let code = unlockCode, !code.isEmpty else { return }
-        store.unlock(code: code)
-        unlockCode = nil
-    }
-
     private func telemetry(_ stats: TunnelStats) -> some View {
         VStack(spacing: 4) {
             Button {
                 detailsExpanded.toggle()
             } label: {
                 HStack {
-                    Text([stats.colo, stats.latencyMs.map { "\($0) ms" }].compactMap { $0 }.joined(separator: " · "))
-                        .monospacedDigit()
+                    Text(Self.joined(stats.colo, stats.latencyMs.map { "\($0) ms" })).monospacedDigit()
                     Spacer()
-                    Text([stats.protocolName, stats.postQuantum ? "PQ" : nil].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(.secondary)
+                    Text(Self.joined(stats.protocolName, stats.postQuantum ? "PQ" : nil)).foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(detailsExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
                 .modifier(RowHighlight())
             }
@@ -196,18 +191,23 @@ struct PopoverView: View {
     private var controls: some View {
         VStack(spacing: 6) {
             if state.showsModePicker {
-                // shortcut: assumes `operation_mode` uses the same tokens as `warp-cli mode <MODE>`; only
-                // "tunnel_only" was seen live. Map the names once a profile that allows switching is recorded.
-                control("Mode", selection: Binding(get: { state.policy?.operationMode ?? "" }, set: store.setMode)) {
-                    ForEach(Self.modes, id: \.self) { Text($0).tag($0) }
+                let current = state.policy?.operationMode
+                control("Mode", selection: Binding(get: { current }, set: setMode)) {
+                    ForEach(OperationMode.allCases, id: \.self) { Text($0.title).tag(String?.some($0.rawValue)) }
+                    // A value this build does not know is still what is selected, so it needs a row.
+                    if current.flatMap(OperationMode.init) == nil {
+                        Text(current ?? "Unknown").tag(current)
+                    }
                 }
             }
             if state.showsVnetPicker {
-                control(
-                    "Virtual Network",
-                    selection: Binding(get: { state.vnets?.activeID ?? "" }, set: store.setVnet)
-                ) {
-                    ForEach(state.vnets?.networks ?? []) { Text($0.name).tag($0.id) }
+                let networks = state.vnets?.networks ?? []
+                let active = state.vnets?.activeID
+                control("Virtual Network", selection: Binding(get: { active }, set: setVirtualNetwork)) {
+                    ForEach(networks) { Text($0.name).tag(String?.some($0.id)) }
+                    if !networks.contains(where: { $0.id == active }) {
+                        Text(active ?? "Unknown").tag(active)
+                    }
                 }
             }
         }
@@ -215,9 +215,21 @@ struct PopoverView: View {
         .padding(.vertical, 2)
     }
 
+    private func setMode(_ token: String?) {
+        if let mode = token.flatMap(OperationMode.init) {
+            store.setMode(mode)
+        }
+    }
+
+    private func setVirtualNetwork(_ id: String?) {
+        if let id {
+            store.setVirtualNetwork(id: id)
+        }
+    }
+
     /// Label on the left, menu on the right; a bare Picker centres its label against the menu.
     private func control(
-        _ title: String, selection: Binding<String>, @ViewBuilder options: () -> some View
+        _ title: String, selection: Binding<String?>, @ViewBuilder options: () -> some View
     ) -> some View {
         HStack {
             Text(title)
@@ -239,6 +251,10 @@ struct PopoverView: View {
             .keyboardShortcut("q")
         }
         .buttonStyle(.plain)
+    }
+
+    private static func joined(_ parts: String?...) -> String {
+        parts.compactMap(\.self).joined(separator: " · ")
     }
 
     private static func bytes(_ count: Int) -> String {

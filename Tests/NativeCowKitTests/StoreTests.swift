@@ -1,239 +1,320 @@
 import Foundation
-import Testing
 @testable import NativeCowKit
-
-/// A scripted warp-cli: canned replies per command, a hand-fed status stream, a record of what was asked.
-final class FakeCLI: @unchecked Sendable {
-    private let lock = NSLock()
-    private var replies: [String: Result<Data, WarpCLI.Failure>] = [:]
-    private var recorded: [[String]] = []
-    private var continuation: AsyncThrowingStream<WarpStatus, Error>.Continuation?
-
-    var calls: [[String]] { lock.withLock { recorded } }
-    var isStreaming: Bool { lock.withLock { continuation != nil } }
-
-    func reply(_ command: String, _ data: Data) { lock.withLock { replies[command] = .success(data) } }
-    func fail(_ command: String, _ message: String) {
-        lock.withLock { replies[command] = .failure(WarpCLI.Failure(errorDescription: message)) }
-    }
-    func send(_ status: WarpStatus) { lock.withLock { continuation }?.yield(status) }
-    func endStream() { lock.withLock { continuation }?.finish() }
-
-    /// Replies for every read, from the recorded fixtures.
-    func replyWithFixtures() throws {
-        reply("settings list", try fixture("settings-list"))
-        reply("registration show", try fixture("registration-show"))
-        reply("vnet", try fixture("vnet"))
-        reply("override show", try fixture("override-show"))
-        reply("tunnel stats", try fixture("tunnel-stats"))
-    }
-
-    var cli: WarpCLI {
-        WarpCLI(
-            run: { [self] args in
-                let reply = lock.withLock {
-                    recorded.append(args)
-                    return replies[args.joined(separator: " ")]
-                }
-                return try (reply ?? .failure(WarpCLI.Failure(errorDescription: "no reply scripted"))).get()
-            },
-            statusStream: { [self] in
-                AsyncThrowingStream { continuation in lock.withLock { self.continuation = continuation } }
-            }
-        )
-    }
-}
+import Testing
 
 @MainActor
-final class OfficialAppSpy {
-    var installed = true
-    var opened = 0
-    var signIns: [String] = []
-    var closes = 0
+struct FollowingTheDaemon {
+    let daemon = FakeDaemon()
 
-    var app: OfficialApp {
-        OfficialApp(
-            open: { self.opened += 1; return self.installed },
-            openSignIn: { self.signIns.append($0); return true },
-            closeAfterSignIn: { self.closes += 1 }
-        )
-    }
-}
-
-/// Waits for something the store does on its own time. Fails the test instead of hanging.
-@MainActor
-func eventually(
-    _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
-) async {
-    for _ in 0..<400 where !condition() {
-        try? await Task.sleep(nanoseconds: 5_000_000)
-    }
-    #expect(condition(), what, sourceLocation: sourceLocation)
-}
-
-private let connected = WarpStatus(connection: .connected, reason: "NetworkHealthy")
-private let disconnected = WarpStatus(connection: .disconnected, reason: "SettingsChanged")
-
-@MainActor
-@Suite struct FollowingTheDaemon {
-    let fake = FakeCLI()
-
-    private func startedStore() async throws -> WarpStore {
-        try fake.replyWithFixtures()
-        let store = WarpStore(cli: fake.cli, officialApp: .inert)
+    private func followingStore(_ timing: WarpStore.Timing = .instant) async throws -> WarpStore {
+        try daemon.answerFromFixtures()
+        let store = WarpStore(client: daemon.client, officialApp: .inert, closesOfficialApp: { true }, timing: timing)
         store.start()
-        await eventually("the store opens the status stream") { fake.isStreaming }
+        await eventually("the store opens the status stream") { daemon.isStreaming }
         return store
     }
 
-    @Test func aStatusLoadsTheDetails() async throws {
-        let store = try await startedStore()
-        fake.send(connected)
+    @Test
+    func aStatusLoadsTheDetails() async throws {
+        let store = try await followingStore()
+        daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
         #expect(store.state.phase == .connected)
         #expect(store.state.organization == "acme")
         #expect(store.state.stats?.colo == "KBP")
         #expect(store.state.vnets?.networks.count == 1)
-        store.stop()
     }
 
-    @Test func tunnelStatsAreNotAskedWhileDisconnected() async throws {
-        let store = try await startedStore()
-        fake.send(disconnected)
+    @Test
+    func tunnelStatsAreNotAskedWhileDisconnected() async throws {
+        let store = try await followingStore()
+        daemon.report(.disconnected)
         await eventually("policy arrives") { store.state.policy != nil }
-        #expect(!fake.calls.contains(["tunnel", "stats"]))
+        #expect(daemon.count(of: .tunnelStats) == 0)
         #expect(store.state.stats == nil)
-        store.stop()
     }
 
-    @Test func disconnectingDropsTheStats() async throws {
-        let store = try await startedStore()
-        fake.send(connected)
-        await eventually("stats arrive") { store.state.stats != nil }
-        fake.send(disconnected)
-        await eventually("stats are dropped") { store.state.stats == nil }
-        #expect(store.state.phase == .disconnected)
-        store.stop()
+    @Test
+    func aStatusIsShownWhileTheDetailsAreStillBeingRead() async throws {
+        let store = try await followingStore()
+        daemon.holdReads()
+        daemon.report(.connected)
+        await eventually("the first status is shown") { store.state.phase == .connected }
+        daemon.report(.disconnected)
+        await eventually("the next status is shown too") { store.state.phase == .disconnected }
+        #expect(store.state.policy == nil, "no read has answered yet")
+        daemon.releaseReads()
     }
 
-    @Test func theStreamEndingMeansTheDaemonIsGone() async throws {
-        let store = try await startedStore()
-        fake.send(connected)
+    @Test
+    func disconnectingDropsTheStatsAtOnce() async throws {
+        let store = try await followingStore()
+        daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
-        fake.endStream()
-        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
-        #expect(store.state.phase == .daemonDown)
+        daemon.holdReads()
+        daemon.report(.disconnected)
+        await eventually("the status is shown") { store.state.phase == .disconnected }
         #expect(store.state.stats == nil)
-        store.stop()
+        daemon.releaseReads()
     }
 
-    @Test func aFailedReadKeepsWhatWasKnown() async throws {
-        let store = try await startedStore()
-        fake.send(connected)
+    @Test
+    func statsReadBeforeADisconnectAreNotShownAfterIt() async throws {
+        let store = try await followingStore()
+        daemon.report(.connected)
+        await eventually("stats arrive") { store.state.stats != nil }
+
+        daemon.holdReads()
+        let read = Task { await store.refresh() }
+        await eventually("a second read of the stats is under way") { daemon.count(of: .tunnelStats) == 2 }
+        daemon.report(.disconnected)
+        await eventually("the status is shown") { store.state.phase == .disconnected }
+        daemon.releaseReads()
+        await read.value
+
+        #expect(store.state.stats == nil)
+    }
+
+    @Test
+    func requestsDuringAReadShareOneFollowUpRead() async throws {
+        let store = try await followingStore()
+        daemon.holdReads()
+        daemon.report(.connecting)
+        await eventually("the first read is under way") { daemon.count(of: .policy) == 1 }
+        daemon.report(.connecting)
+        daemon.report(.connecting)
+        daemon.report(.connected)
+        await eventually("every status is shown") { store.state.phase == .connected }
+        daemon.releaseReads()
+
+        await eventually("the follow-up read loads the stats") { store.state.stats != nil }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(daemon.count(of: .policy) == 2)
+    }
+
+    @Test
+    func aFailedReadKeepsWhatWasKnown() async throws {
+        let store = try await followingStore()
+        daemon.report(.connected)
         await eventually("stats arrive") { store.state.stats != nil }
         let before = store.state
 
-        fake.fail("settings list", "boom")
-        fake.fail("registration show", "boom")
-        fake.fail("tunnel stats", "boom")
+        daemon.policy = nil
+        daemon.registration = nil
+        daemon.tunnelStats = nil
         await store.refresh()
 
         #expect(store.state == before)
+    }
+
+    @Test
+    func theStreamEndingMeansTheDaemonIsGone() async throws {
+        let store = try await followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
+        daemon.report(.connected)
+        await eventually("stats arrive") { store.state.stats != nil }
+        daemon.endStream()
+        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
+        #expect(store.state.phase == .daemonDown)
+        #expect(store.state.stats == nil)
+    }
+
+    @Test
+    func theStoreComesBackWhenTheDaemonDoes() async throws {
+        let store = try await followingStore()
+        daemon.endStream()
+        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
+        await eventually("the stream is opened again") { daemon.streamsOpened == 2 && daemon.isStreaming }
+        daemon.report(.connected)
+        await eventually("the new stream is followed") { store.state.phase == .connected }
+    }
+
+    @Test
+    func retryReopensTheStreamWithoutWaiting() async throws {
+        let store = try await followingStore(WarpStore.Timing(firstRetry: .seconds(3600)))
+        daemon.endStream()
+        await eventually("the daemon is marked gone") { !store.state.daemonAvailable }
+        store.retry()
+        await eventually("the stream is opened again") { daemon.streamsOpened == 2 }
+    }
+
+    @Test
+    func stoppingClosesTheStream() async throws {
+        let store = try await followingStore()
         store.stop()
+        await eventually("the stream is closed") { daemon.streamsClosed == 1 }
+    }
+
+    @Test
+    func aStoreNobodyHoldsStopsFollowing() async throws {
+        var store: WarpStore? = try await followingStore()
+        #expect(store != nil)
+        store = nil
+        await eventually("the stream is closed") { daemon.streamsClosed == 1 }
     }
 }
 
 @MainActor
-@Suite struct Actions {
-    let fake = FakeCLI()
+struct Actions {
+    let daemon = FakeDaemon()
 
-    @Test func theSwitchRunsConnectAndDisconnect() async throws {
-        let store = WarpStore(cli: fake.cli, officialApp: .inert)
-        fake.reply("connect", Data())
+    private func store(_ state: WarpState = WarpState()) -> WarpStore {
+        WarpStore(client: daemon.client, officialApp: .inert, closesOfficialApp: { true }, timing: .instant, state: state)
+    }
+
+    @Test
+    func theSwitchConnectsAndDisconnects() async {
+        let store = store()
         store.setConnected(true)
-        await eventually("connect is run") { fake.calls.contains(["connect"]) }
-        fake.reply("disconnect", Data())
+        await eventually("connect is sent") { daemon.sent == [.connect] }
         store.setConnected(false)
-        await eventually("disconnect is run") { fake.calls.contains(["disconnect"]) }
+        await eventually("disconnect is sent") { daemon.sent == [.connect, .disconnect] }
     }
 
-    @Test func modeNetworkAndUnlockPassTheirArguments() async throws {
-        let store = WarpStore(cli: fake.cli, officialApp: .inert)
-        store.setMode("warp+doh")
-        store.setVnet(id: "42")
-        store.unlock(code: "123456")
-        await eventually("all three are run") { fake.calls.filter { $0.count > 1 && $0[0] != "settings" }.count >= 3 }
-        #expect(fake.calls.contains(["mode", "warp+doh"]))
-        #expect(fake.calls.contains(["vnet", "42"]))
-        #expect(fake.calls.contains(["override", "unlock", "123456"]))
+    @Test
+    func commandsRunInTheOrderTheyWereAsked() async {
+        let store = store()
+        daemon.slow = [.connect]
+        store.setConnected(true)
+        store.setConnected(false)
+        await eventually("both are sent") { daemon.sent.count == 2 }
+        #expect(daemon.sent == [.connect, .disconnect])
     }
 
-    @Test func aFailedActionIsShownUntilOneSucceeds() async throws {
-        let store = WarpStore(cli: fake.cli, officialApp: .inert)
-        fake.fail("connect", "Switch is locked")
+    @Test
+    func aNewModeOrNetworkIsSent() async {
+        let store = store(.previewAllControls)
+        store.setMode(.warpDoh)
+        store.setVirtualNetwork(id: "2")
+        await eventually("both are sent") { daemon.sent.count == 2 }
+        #expect(daemon.sent == [.setMode(.warpDoh), .setVirtualNetwork(id: "2")])
+    }
+
+    @Test
+    func choosingWhatIsAlreadySetSendsNothing() async {
+        let store = store(.previewAllControls)
+        store.setMode(.tunnelOnly)
+        store.setVirtualNetwork(id: "1")
+        store.setConnected(true)
+        await eventually("the last command is sent") { daemon.sent.contains(.connect) }
+        #expect(daemon.sent == [.connect])
+    }
+
+    @Test
+    func aFailedActionIsShownUntilOneSucceeds() async {
+        let store = store()
+        daemon.refusals = [.connect: "Switch is locked"]
         store.setConnected(true)
         await eventually("the error is shown") { store.lastError == "Switch is locked" }
 
-        fake.reply("connect", Data())
+        daemon.refusals = [:]
         store.setConnected(true)
         await eventually("the error is cleared") { store.lastError == nil }
     }
 
-    @Test func anActionRefreshesTheDetails() async throws {
-        try fake.replyWithFixtures()
-        fake.reply("connect", Data())
-        let store = WarpStore(cli: fake.cli, officialApp: .inert)
+    @Test
+    func anActionRefreshesTheDetails() async throws {
+        try daemon.answerFromFixtures()
+        let store = store()
         store.setConnected(true)
         await eventually("policy is read after the action") { store.state.policy != nil }
     }
 }
 
 @MainActor
-@Suite struct SigningIn {
-    let fake = FakeCLI()
-    let spy = OfficialAppSpy()
+struct SigningIn {
+    let daemon = FakeDaemon()
+    let officialApp = OfficialAppSpy()
 
-    private func startedStore(_ state: WarpState) async -> WarpStore {
-        let store = WarpStore(cli: fake.cli, officialApp: spy.app, state: state)
+    private func followingStore(
+        _ state: WarpState, closesOfficialApp: Bool = true, timing: WarpStore.Timing = .instant
+    ) async -> WarpStore {
+        let store = WarpStore(
+            client: daemon.client, officialApp: officialApp.app, closesOfficialApp: { closesOfficialApp },
+            timing: timing, state: state
+        )
         store.start()
-        await eventually("the store opens the status stream") { fake.isStreaming }
+        await eventually("the store opens the status stream") { daemon.isStreaming }
         return store
     }
 
-    @Test func itOpensTheOrganizationsPageAndClosesTheOfficialAppOnceConnected() async {
-        let store = await startedStore(.previewReauth)
-        store.signIn()
-        #expect(spy.signIns == ["acme"])
-        #expect(spy.closes == 0)
-
-        fake.send(connected)
-        await eventually("the official app is closed") { spy.closes == 1 }
-
-        fake.send(connected)
-        await eventually("the second status is applied") { fake.calls.filter { $0 == ["vnet"] }.count >= 2 }
-        #expect(spy.closes == 1, "only the sign-in NativeCow started closes the app")
-        store.stop()
+    /// Waits until the store has acted on a status reported after everything the test cares about.
+    private func settle(_ store: WarpStore) async {
+        daemon.report(WarpStatus(connection: .connected, reason: "Settled"))
+        await eventually("the store has caught up") { store.state.status?.reason == "Settled" }
+        try? await Task.sleep(for: .milliseconds(20))
     }
 
-    @Test func connectingWithoutASignInLeavesTheOfficialAppAlone() async {
-        let store = await startedStore(.previewDisconnected)
-        fake.send(connected)
-        await eventually("the status is applied") { store.state.phase == .connected }
-        #expect(spy.closes == 0)
-        store.stop()
+    @Test
+    func itOpensTheOrganizationsPageAndClosesTheOfficialAppOnceConnected() async {
+        let store = await followingStore(.previewReauth)
+        store.signIn()
+        #expect(officialApp.signIns == ["acme"])
+        #expect(officialApp.quits == 0)
+
+        daemon.report(.connecting)
+        daemon.report(.connected)
+        await eventually("the official app is closed") { officialApp.quits == 1 }
+
+        await settle(store)
+        #expect(officialApp.quits == 1, "one sign-in closes the app once")
     }
 
-    @Test func withoutAKnownOrganizationTheOfficialAppDoesTheSignIn() {
-        let store = WarpStore(cli: fake.cli, officialApp: spy.app)
+    @Test
+    func connectingWithoutASignInLeavesTheOfficialAppAlone() async {
+        let store = await followingStore(.previewDisconnected)
+        await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func anOfficialAppThatWasAlreadyOpenStaysOpen() async {
+        let store = await followingStore(.previewReauth)
+        officialApp.running = true
         store.signIn()
-        #expect(spy.signIns.isEmpty)
-        #expect(spy.opened == 1)
+        await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func aConnectionLongAfterTheSignInClosesNothing() async {
+        var timing = WarpStore.Timing.instant
+        timing.signInWindow = .zero
+        let store = await followingStore(.previewReauth, timing: timing)
+        store.signIn()
+        await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func theSettingKeepsTheOfficialAppOpen() async {
+        let store = await followingStore(.previewReauth, closesOfficialApp: false)
+        store.signIn()
+        await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func anOfficialAppOpenedByHandStaysOpen() async {
+        let store = await followingStore(.previewReauth)
+        store.signIn()
+        store.openOfficialApp()
+        await settle(store)
+        #expect(officialApp.quits == 0)
+    }
+
+    @Test
+    func withoutAKnownOrganizationTheOfficialAppDoesTheSignIn() async {
+        let store = await followingStore(WarpState())
+        store.signIn()
+        #expect(officialApp.signIns.isEmpty)
+        #expect(officialApp.opened == 1)
         #expect(store.lastError == nil)
     }
 
-    @Test func aMissingOfficialAppIsReported() {
-        spy.installed = false
-        let store = WarpStore(cli: fake.cli, officialApp: spy.app)
+    @Test
+    func aMissingOfficialAppIsReported() async {
+        officialApp.installed = false
+        let store = await followingStore(WarpState())
         store.openOfficialApp()
         #expect(store.lastError == "Cloudflare WARP is not installed")
     }

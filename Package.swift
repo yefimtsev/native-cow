@@ -12,6 +12,6 @@ let package = Package(
             name: "NativeCowKitTests",
             dependencies: ["NativeCowKit"],
             resources: [.copy("Fixtures")]
-        ),
+        )
     ]
 )

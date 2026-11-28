@@ -19,13 +19,14 @@ swift build -c "$config" --product NativeCow >&2
 binary="$(swift build -c "$config" --show-bin-path)/NativeCow"
 # The deployment target is set once, in Package.swift; read it back from the binary.
 min_os="$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" { print $2; exit }')"
+[ -n "$min_os" ] || { echo "$binary: no minimum macOS version in its build command" >&2; exit 1; }
 
 app=".build/NativeCow.app"
 rm -rf .build/NativeCow.app
 mkdir -p "$app/Contents/MacOS"
 # SwiftPM's default build engine stamps the binary with the deployment target as its SDK version
 # (sdk 13.0). AppKit reads that as "built with an old Xcode" and draws the app in compatibility mode.
-xcrun vtool -set-build-version macos "$min_os" "$(xcrun --show-sdk-version)" -replace \
+xcrun vtool -set-build-version macos "$min_os" "$(xcrun --sdk macosx --show-sdk-version)" -replace \
     -output "$app/Contents/MacOS/NativeCow" "$binary" >&2
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

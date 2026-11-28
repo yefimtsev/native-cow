@@ -30,7 +30,9 @@ struct Registration: Equatable, Sendable {
     var accountType: String?
     var organization: String?
 
-    var isTeam: Bool { accountType == "team" }
+    var isTeam: Bool {
+        accountType == "team"
+    }
 }
 
 /// The organization's settings the UI acts on. `always_on` is not here: it is the position of the
@@ -59,4 +61,29 @@ struct VirtualNetworks: Equatable, Sendable {
 struct Override: Equatable, Sendable {
     var isSet = false
     var endsInSecs = 0
+}
+
+// shortcut: assumes `operation_mode` in `settings list` uses these same tokens; only "tunnel_only" was
+// seen live. Check the names once a profile that allows switching is recorded.
+/// The modes `warp-cli mode` accepts, by the token it takes.
+enum OperationMode: String, CaseIterable, Sendable {
+    case warp
+    case doh
+    case warpDoh = "warp+doh"
+    case dot
+    case warpDot = "warp+dot"
+    case proxy
+    case tunnelOnly = "tunnel_only"
+
+    var title: String {
+        switch self {
+        case .warp: "WARP"
+        case .doh: "DNS over HTTPS only"
+        case .warpDoh: "WARP with DNS over HTTPS"
+        case .dot: "DNS over TLS only"
+        case .warpDot: "WARP with DNS over TLS"
+        case .proxy: "SOCKS5 proxy"
+        case .tunnelOnly: "Tunnel only"
+        }
+    }
 }

@@ -1,9 +1,10 @@
-import Testing
 @testable import NativeCowKit
+import Testing
 
 /// One test per row of the states matrix in docs/ui.md §4.
-@Suite struct StatesMatrix {
-    @Test func connected() {
+struct StatesMatrix {
+    @Test
+    func connected() {
         let state = WarpState.previewConnected
         #expect(state.phase == .connected)
         #expect(state.title == "Connected")
@@ -14,17 +15,19 @@ import Testing
         #expect(state.showsTelemetry)
     }
 
-    @Test func connecting() {
+    @Test
+    func connecting() {
         let state = WarpState.previewConnecting
         #expect(state.phase == .connecting)
         #expect(state.title == "Connecting…")
         #expect(state.toggleIsOn)
         #expect(state.toggleEnabled)
-        #expect(state.banner == .connecting)
+        #expect(state.banner == .connecting(canCancel: true))
         #expect(!state.showsTelemetry)
     }
 
-    @Test func disconnected() {
+    @Test
+    func disconnected() {
         let state = WarpState.previewDisconnected
         #expect(state.phase == .disconnected)
         #expect(state.title == "Disconnected")
@@ -34,7 +37,8 @@ import Testing
         #expect(!state.showsTelemetry)
     }
 
-    @Test func daemonDown() {
+    @Test
+    func daemonDown() {
         let state = WarpState.previewDaemonDown
         #expect(state.phase == .daemonDown)
         #expect(state.title == "Daemon Stopped")
@@ -44,7 +48,8 @@ import Testing
         #expect(!state.showsTelemetry)
     }
 
-    @Test func switchLocked() {
+    @Test
+    func switchLocked() {
         let state = WarpState.previewLocked
         #expect(state.phase == .connected)
         #expect(state.title == "Connected")
@@ -54,7 +59,8 @@ import Testing
         #expect(state.showsTelemetry)
     }
 
-    @Test func reauthRequired() {
+    @Test
+    func reauthRequired() {
         let state = WarpState.previewReauth
         #expect(state.phase == .reauthRequired)
         #expect(state.title == "Sign-In Required")
@@ -63,7 +69,8 @@ import Testing
         #expect(state.banner == .reauth)
     }
 
-    @Test func paused() {
+    @Test
+    func paused() {
         let state = WarpState.previewPaused
         #expect(state.phase == .paused)
         #expect(state.title == "Paused")
@@ -73,8 +80,9 @@ import Testing
     }
 }
 
-@Suite struct StateRules {
-    @Test func daemonDownBeatsReauthBeatsLocked() {
+struct StateRules {
+    @Test
+    func daemonDownBeatsReauthBeatsLocked() {
         var state = WarpState.previewLocked
         state.status?.reason = "RegistrationMissing"
         #expect(state.banner == .reauth)
@@ -82,32 +90,58 @@ import Testing
         #expect(state.banner == .daemonDown)
     }
 
-    @Test func activeOverrideUnlocksTheSwitch() {
+    @Test
+    func activeOverrideUnlocksTheSwitch() {
         let state = WarpState.previewLocked.with { $0.override = Override(isSet: true, endsInSecs: 600) }
         #expect(state.toggleEnabled)
         #expect(state.banner == .locked(overrideEndsInSecs: 600))
     }
 
-    @Test func lockOnlyShowsWhileConnected() {
+    @Test
+    func lockOnlyShowsWhileConnected() {
         let state = WarpState.previewDisconnected.with { $0.policy?.switchLocked = true }
         #expect(state.banner == nil)
         #expect(state.toggleEnabled)
     }
 
-    @Test func nothingKnownYetIsDisconnected() {
+    @Test
+    func nothingKnownYetOffersNothing() {
         let state = WarpState()
         #expect(state.phase == .disconnected)
         #expect(state.subtitle == nil)
         #expect(state.banner == nil)
+        #expect(!state.toggleEnabled)
     }
 
-    @Test func consumerAccountHasNoZeroTrustSuffix() {
+    @Test
+    func theLockAlsoHoldsWhileConnecting() {
+        let state = WarpState.previewConnecting.with { $0.policy?.switchLocked = true }
+        #expect(!state.toggleEnabled)
+        #expect(state.banner == .connecting(canCancel: false))
+    }
+
+    @Test
+    func theTunnelCannotBeTurnedOffBeforeThePolicyIsKnown() {
+        let state = WarpState.previewConnected.with { $0.policy = nil }
+        #expect(!state.toggleEnabled)
+        #expect(WarpState.previewConnecting.with { $0.policy = nil }.banner == .connecting(canCancel: false))
+    }
+
+    @Test
+    func statsWithNothingInThemAreNotShown() {
+        let state = WarpState.previewConnected.with { $0.stats = TunnelStats() }
+        #expect(!state.showsTelemetry)
+    }
+
+    @Test
+    func consumerAccountHasNoZeroTrustSuffix() {
         let state = WarpState(registration: Registration(accountType: "free", organization: "home"))
         #expect(state.subtitle == "home")
     }
 
     /// The recorded `team` profile: no mode switching, one network, so the controls section is empty.
-    @Test func recordedProfileHidesThePickers() throws {
+    @Test
+    func recordedProfileHidesThePickers() throws {
         let state = try WarpState(
             policy: WarpParser.policy(fixture("settings-list")),
             vnets: WarpParser.virtualNetworks(fixture("vnet"))
@@ -116,7 +150,8 @@ import Testing
         #expect(!state.showsVnetPicker)
     }
 
-    @Test func pickersAppearWhenTheProfileAllowsThem() {
+    @Test
+    func pickersAppearWhenTheProfileAllowsThem() {
         #expect(WarpState.previewAllControls.showsModePicker)
         #expect(WarpState.previewAllControls.showsVnetPicker)
     }

@@ -1,11 +1,19 @@
 import SwiftUI
 
+/// The scenes, and the one place where the app is wired to the real daemon, the real official app
+/// and the real login item. Everything below takes them as arguments.
 public struct NativeCowApp: App {
+    private static let cliPath = WarpClient.defaultPath
+
     @StateObject private var store: WarpStore
 
     public init() {
         // Started here, not in a view: the status stream must run before the popover is ever opened.
-        let store = WarpStore()
+        let store = WarpStore(
+            client: .live(path: Self.cliPath),
+            officialApp: .live,
+            closesOfficialApp: { Preferences.closesOfficialApp }
+        )
         store.start()
         _store = StateObject(wrappedValue: store)
         // warp-cli would otherwise outlive the app until its next write to the closed pipe.
@@ -27,16 +35,18 @@ public struct NativeCowApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(store: store)
+            SettingsView(store: store, loginItem: .live, cliPath: Self.cliPath)
         }
     }
 }
 
-@MainActor private var signalSources: [any DispatchSourceSignal] = []
+@MainActor
+private var signalSources: [any DispatchSourceSignal] = []
 
 /// `kill` and Ctrl-C end the process without willTerminate; turn them into a normal quit.
 /// shortcut: SIGKILL and crashes still leave warp-cli behind until its next status line.
-@MainActor private func quitOnSignals() {
+@MainActor
+private func quitOnSignals() {
     for number in [SIGTERM, SIGINT] {
         signal(number, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
