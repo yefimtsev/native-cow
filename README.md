@@ -1,9 +1,8 @@
 # NativeCow
 
-A macOS menu bar app that controls the Cloudflare WARP daemon through `warp-cli`, so the official app can stay closed.
-Unofficial: not affiliated with or endorsed by Cloudflare, Inc.
-
-The name comes from `native-coc`, Client over CLI.
+A native macOS menu bar client for the Cloudflare WARP daemon (formerly `native-coc` — **C**lient **o**ver **C**LI).
+It drives the daemon through `warp-cli`, so the official GUI can stay closed.
+Unofficial; not affiliated with or endorsed by Cloudflare, Inc.
 
 ## What it does
 
@@ -25,10 +24,10 @@ Launch at login has not been tried with the ad-hoc signature the build script ap
 
 ## Requirements
 
-- macOS 13 or later.
+- macOS 13 or later, going by the deployment target. It has only ever been run on macOS 27.
 - Cloudflare WARP installed in `/Applications`. NativeCow uses its daemon and its `warp-cli`.
 - The official app for the first registration and for signing in again: `warp-cli` can do neither.
-- Swift 6.4 (Xcode 27.2) to build. There is no Xcode project.
+- Swift 6.4 (Xcode 27.2) to build.
 
 ## Build and run
 
