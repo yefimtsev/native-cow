@@ -47,31 +47,12 @@ struct RowHighlight: ViewModifier {
 /// Opens the Settings scene and brings it forward: a menu bar app is never the active app on its own.
 /// A plain button, so a click, ⌘, and VoiceOver all take the same path.
 struct SettingsRow: View {
-    var body: some View {
-        if #available(macOS 14, *) {
-            OpenSettingsRow()
-        } else {
-            SettingsButton { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
-        }
-    }
-}
-
-@available(macOS 14, *)
-private struct OpenSettingsRow: View {
     @Environment(\.openSettings) private var openSettings
-
-    var body: some View {
-        SettingsButton { openSettings() }
-    }
-}
-
-private struct SettingsButton: View {
-    let open: () -> Void
 
     var body: some View {
         Button {
             NSApp.activate(ignoringOtherApps: true)
-            open()
+            openSettings()
             closePopover()
         } label: {
             MenuRowLabel(title: "Settings…", shortcut: "⌘,")

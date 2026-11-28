@@ -23,7 +23,7 @@ NativeCow only talks to the daemon through `warp-cli`.
 ## Build
 
 A Swift package, no Xcode project. Commands are in [README.md](README.md).
-`swift build` stamps the binary with SDK 13.0, the deployment target, instead of the installed SDK (`xcrun vtool -show-build`).
+`swift build` stamps the binary with the deployment target as its SDK (26.0) instead of the installed SDK (`xcrun vtool -show-build`).
 `Scripts/bundle.sh` restamps it; run the app through that script, not the bare binary.
 
 SwiftFormat and SwiftLint are pinned in `mise.toml` and run by the pre-commit hook and the hooks in `.claude/`.
@@ -38,6 +38,6 @@ Before a commit: `mise exec -- swiftformat .` and `mise exec -- swiftlint lint -
 ## Constraints
 
 - Not sandboxed: it spawns a binary inside another app bundle. No Mac App Store.
-- Minimum macOS 13 (`MenuBarExtra`).
+- Minimum macOS 26.
 - No Cloudflare logo or "WARP" in the app name or icon; describe compatibility in text only.
 - `warp-cli` JSON is not a public contract. Parse it in one place, test against recorded fixtures, survive unknown fields and values.

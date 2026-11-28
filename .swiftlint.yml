@@ -123,7 +123,7 @@ custom_rules:
   no_nslock:
     name: "No NSLock"
     regex: "NSLock"
-    message: "Shared mutable state belongs in an actor (Mutex needs macOS 15)."
+    message: "Shared mutable state belongs in an actor or a Mutex."
     severity: error
 
   no_unchecked_sendable:

@@ -24,8 +24,9 @@ min_os="$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" { print $2; exi
 app=".build/NativeCow.app"
 rm -rf .build/NativeCow.app
 mkdir -p "$app/Contents/MacOS"
-# SwiftPM's default build engine stamps the binary with the deployment target as its SDK version
-# (sdk 13.0). AppKit reads that as "built with an old Xcode" and draws the app in compatibility mode.
+# SwiftPM's default build engine stamps the binary with the deployment target as its SDK version,
+# not with the SDK it was built against. AppKit picks its behaviour by that number, so the binary
+# gets the real one.
 xcrun vtool -set-build-version macos "$min_os" "$(xcrun --sdk macosx --show-sdk-version)" -replace \
     -output "$app/Contents/MacOS/NativeCow" "$binary" >&2
 cat > "$app/Contents/Info.plist" <<EOF

@@ -24,7 +24,7 @@ Launch at login has not been tried with the ad-hoc signature the build script ap
 
 ## Requirements
 
-- macOS 13 or later, going by the deployment target. It has only ever been run on macOS 27.
+- macOS 26 or later. It has only been run on macOS 27.
 - Cloudflare WARP installed in `/Applications`. NativeCow uses its daemon and its `warp-cli`.
 - The official app for the first registration and for signing in again: `warp-cli` can do neither.
 - Swift 6.4 (Xcode 27.2) to build.
@@ -37,7 +37,7 @@ swift test
 ```
 
 Run the app through the script, not the bare binary.
-`swift build` stamps the executable with the macOS 13 SDK, and AppKit then draws the popover as a square opaque box.
+`swift build` stamps the executable with the deployment target as its SDK version instead of the SDK it was built with, and AppKit picks its behaviour by that number.
 The script restamps it and wraps it in an app bundle, which Launch at Login also needs.
 
 `LIVE=1 swift test --filter LiveDaemon` reads from the daemon on this Mac instead of the fixtures. It changes nothing.
