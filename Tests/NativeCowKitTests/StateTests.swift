@@ -1,7 +1,7 @@
 @testable import NativeCowKit
 import Testing
 
-/// One test per row of the states matrix in docs/ui.md §4.
+/// One test per situation the popover has to show.
 struct StatesMatrix {
     @Test
     func connected() {

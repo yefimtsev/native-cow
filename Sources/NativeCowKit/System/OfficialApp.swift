@@ -1,7 +1,7 @@
 import AppKit
 
 /// The official Cloudflare WARP app. `warp-cli` cannot run the browser sign-in, so the official app
-/// has to wake up for a moment to hand the token to the daemon (docs/ui.md §5).
+/// has to wake up for a moment to hand the token to the daemon.
 /// A value of closures for the same reason as WarpClient: the store stays free of AppKit and testable.
 /// It only acts; when to close the app is the store's decision.
 struct OfficialApp: Sendable {

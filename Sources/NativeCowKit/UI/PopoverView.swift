@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Variant B of docs/ui.md, laid out like the system's own menu bar panels (Wi-Fi, Focus):
+/// The popover, laid out like the system's own menu bar panels (Wi-Fi, Focus):
 /// a header with the switch, inset separators, rows that highlight under the pointer.
 /// No custom materials: the window supplies the glass, and stacking more on top fights it.
 struct PopoverView: View {
@@ -106,7 +106,7 @@ struct PopoverView: View {
                 Button("Open Cloudflare WARP", action: leaving(store.openOfficialApp))
             }
         case .paused:
-            // docs/ui.md says "Org policy will reconnect"; the pause may also be the user's own, so no blame.
+            // The pause may be the organization's policy or the user's own, so the text blames neither.
             card("Will reconnect automatically", symbol: "clock.fill", tint: .blue) {
                 Button("Connect Now") { store.setConnected(true) }
             }

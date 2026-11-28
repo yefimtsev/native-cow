@@ -1,6 +1,6 @@
 import AppKit
 
-/// docs/ui.md §2: a monochrome cow glyph whose opacity carries the state, plus a coloured dot
+/// A monochrome cow glyph whose opacity carries the state, plus a coloured dot
 /// only when something needs the user.
 enum MenuBarIcon {
     /// The bare glyph as a template, for use inside the popover.
@@ -12,7 +12,7 @@ enum MenuBarIcon {
         let (opacity, dot): (CGFloat, NSColor?) =
             switch phase {
             case .connected: (1, nil)
-            // shortcut: static half opacity; docs/ui.md also allows a pulse when Reduce Motion is off.
+            // shortcut: static half opacity, no pulse; add one, off under Reduce Motion, if this is too quiet.
             case .connecting: (0.5, nil)
             case .disconnected: (0.38, nil)
             case .daemonDown: (0.38, .systemRed)

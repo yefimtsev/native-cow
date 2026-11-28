@@ -1,59 +1,74 @@
 # NativeCow
 
-A native macOS menu bar client for the Cloudflare WARP daemon (formerly `native-coc` — **C**lient **o**ver **C**LI).
-It drives the daemon through `warp-cli`, so the official GUI can stay closed.
-Unofficial; not affiliated with or endorsed by Cloudflare, Inc.
+A macOS menu bar app that controls the Cloudflare WARP daemon through `warp-cli`, so the official app can stay closed.
+Unofficial: not affiliated with or endorsed by Cloudflare, Inc.
 
-Status: the popover from [docs/ui.md](docs/ui.md) (Variant B) shows live status and switches the tunnel on and off.
-Not built yet: notifications, Copy Diagnostics, the local-network override.
-Only two states were recorded from a live daemon, connected and switched off. The others are built from reason names found in the `warp-cli` binary.
+The name comes from `native-coc`, Client over CLI.
 
-## Build
+## What it does
 
-A Swift package with no Xcode project. Built and tested with Swift 6.4 (Xcode 27.2).
+- Shows the tunnel's status in the menu bar and switches it on and off.
+- Shows the colo, latency and protocol while connected, with endpoint, packet loss and traffic one click away.
+- Changes the mode when the organization allows it, and the virtual network when there is more than one.
+- Keeps the switch disabled while the organization locks it, and shows a running override with the time it has left.
+- Opens the browser sign-in when the Access session has expired.
+- Launches at login.
+
+Not built: notifications, Copy Diagnostics, the local-network override, a custom path to `warp-cli`.
+
+## What has been checked
+
+Reads are tested against fixtures recorded from WARP 2026.8.2115.0 and against a live daemon.
+Commands that change the tunnel are tested against a scripted daemon only. They have not been run against a real one.
+Two daemon states were recorded live: connected and switched off. Sign-in required, paused and locked are built from reason names found in the `warp-cli` binary.
+Launch at login has not been tried with the ad-hoc signature the build script applies.
+
+## Requirements
+
+- macOS 13 or later.
+- Cloudflare WARP installed in `/Applications`. NativeCow uses its daemon and its `warp-cli`.
+- The official app for the first registration and for signing in again: `warp-cli` can do neither.
+- Swift 6.4 (Xcode 27.2) to build. There is no Xcode project.
+
+## Build and run
 
 ```sh
-swift test                    # rules, store and parser against recorded fixtures; the process runner against /bin/sh
 open "$(Scripts/bundle.sh)"   # builds .build/NativeCow.app and launches it
+swift test
 ```
 
-`swift build` alone produces a bare executable. It runs, but Launch at Login needs an app bundle, so use the script.
+Run the app through the script, not the bare binary.
+`swift build` stamps the executable with the macOS 13 SDK, and AppKit then draws the popover as a square opaque box.
+The script restamps it and wraps it in an app bundle, which Launch at Login also needs.
 
-`LIVE=1 swift test --filter LiveDaemon` asks the daemon on this Mac instead of the fixtures. It only reads, so it is safe on a working tunnel.
-
-To see the UI without launching it, `RENDER_DIR=/tmp/cow swift test --filter Render` writes a PNG of every popover state, the menu bar icons and the settings pane, in dark and light.
-For live previews, open `Package.swift` in Xcode.
+`LIVE=1 swift test --filter LiveDaemon` reads from the daemon on this Mac instead of the fixtures. It changes nothing.
+`RENDER_DIR=/tmp/cow swift test --filter Render` writes a PNG of every popover state, the menu bar icons and the settings pane, dark and light.
 
 ## Format and lint
 
-SwiftFormat and SwiftLint are pinned in `mise.toml`; `.swiftformat` and `.swiftlint.yml` hold the rules.
+SwiftFormat and SwiftLint are pinned in `mise.toml`.
 
 ```sh
-mise install                                       # once: installs the pinned versions
+mise install                                              # once
 ln -s ../../Scripts/pre-commit.sh .git/hooks/pre-commit   # once per clone
-mise exec -- swiftformat .                         # format everything
-mise exec -- swiftlint lint --strict               # lint everything
 ```
 
-The pre-commit hook runs for any commit that touches `Package.swift`, `Sources` or `Tests`.
-It formats the staged Swift files, refuses the commit on any lint finding, then runs the tests.
-The tests read the working tree, so the hook also refuses when those paths hold anything that is not staged.
-There is no CI, so the hook is the only gate.
+The hook formats the staged Swift files, lints the tree with `--strict` and runs the tests.
+The checks read the working tree, so it refuses a commit while `Package.swift`, `Sources`, `Tests` or the lint configs hold anything that is not staged.
+There is no CI. This hook is the only gate.
 
 ## Layout
 
-`Sources/NativeCowKit` holds everything; `Sources/NativeCow` is three lines that start the app.
+Everything is in `Sources/NativeCowKit`; `Sources/NativeCow` only starts the app.
 
-- `Daemon`: everything about `warp-cli`. `ChildProcess` is the only code that spawns a process, `WarpClient` owns the command lines, `WarpParser` is the only file that reads the JSON, `WarpModels` are the values they produce.
-- `System`: the rest of macOS. `OfficialApp` is the official client the sign-in flow needs, `LoginItem` is launch at login, `Preferences` names the app's own settings.
-- `State`: `WarpState` holds the rules that turn daemon facts into what is on screen, `WarpStore` follows the status stream and performs actions.
-- `UI`: the popover, the settings pane and the menu bar icon.
-- `App`: the scenes, and the one place that wires the real daemon, official app and login item into the store and the views.
+- `Daemon`: `warp-cli`. The one place that spawns a process, the command lines, the JSON parser.
+- `System`: the official app, the login item, the app's own settings.
+- `State`: the rules for what is on screen, and the store that follows the daemon.
+- `UI`: the popover, the settings pane, the menu bar icon.
+- `App`: the scenes and the wiring.
 
-`WarpClient`, `OfficialApp` and `LoginItem` are values of closures, so tests drive the store with a scripted daemon and previews run without one.
-Dependencies point one way: `UI` reads `State`, `State` calls `Daemon` and `System`, and nothing below `App` creates a live dependency.
+`UI` reads `State`; `State` calls `Daemon` and `System`.
+Real dependencies are created in `App` only. Tests and previews pass their own.
 
-Outside the sources:
-
-- `NativeCow.xcconfig`: bundle id and version. SwiftPM does not read it; `Scripts/bundle.sh` writes the app's `Info.plist` from it.
-- `Tests/NativeCowKitTests/Fixtures`: `warp-cli` output recorded from WARP 2026.8.2115.0, with names, IDs, keys and addresses replaced.
+`NativeCow.xcconfig` holds the bundle id and the version; `Scripts/bundle.sh` writes `Info.plist` from it.
+The fixtures in `Tests/NativeCowKitTests/Fixtures` are real `warp-cli` output with names, IDs, keys and addresses replaced.

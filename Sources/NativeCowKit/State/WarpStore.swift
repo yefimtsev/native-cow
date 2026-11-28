@@ -296,7 +296,7 @@ final class WarpStore: ObservableObject {
 
     // MARK: Signing in
 
-    /// docs/ui.md §5: sign in through the browser. Without a known organization there is no page to
+    /// Signs in through the browser. Without a known organization there is no page to
     /// open, so the official app does the whole flow. False when neither could be opened.
     @discardableResult
     func signIn() -> Bool {

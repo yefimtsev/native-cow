@@ -44,7 +44,7 @@ struct WarpState: Equatable, Sendable {
         }
     }
 
-    /// At most one banner, in the priority order of docs/ui.md §3.
+    /// At most one banner. The order of the cases is the priority.
     var banner: Banner? {
         switch phase {
         case .daemonDown: .daemonDown
@@ -136,7 +136,7 @@ struct WarpState: Equatable, Sendable {
     }
 }
 
-/// One state per row of the states matrix in docs/ui.md §4, for previews and tests.
+/// One state per situation the popover has to show, for previews and tests.
 extension WarpState {
     static let previewConnected = WarpState(
         status: WarpStatus(connection: .connected, reason: "NetworkHealthy"),
