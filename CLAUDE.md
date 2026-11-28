@@ -1,8 +1,8 @@
-# Bifrost
+# NativeCow
 
 Native macOS menu bar app (SwiftUI `MenuBarExtra`) that replaces the official Cloudflare WARP GUI.
 The tunnel itself stays with Cloudflare: the Rust daemon and the Swift Packet Tunnel extension.
-Bifrost only talks to the daemon through `warp-cli`.
+NativeCow only talks to the daemon through `warp-cli`.
 
 ## Facts about the client (WARP 2026.8.2115.0)
 
