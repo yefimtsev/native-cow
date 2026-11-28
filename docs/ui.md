@@ -1,7 +1,7 @@
 # NativeCow — UI Specification
 
 Native macOS menu bar client (`MenuBarExtra`, macOS 13+) for the Cloudflare WARP daemon.
-Daemon facts, `warp-cli` commands, legal/branding constraints, and prior art live in [CLAUDE.md](../CLAUDE.md) and are not repeated here.
+Daemon facts, `warp-cli` commands and legal/branding constraints live in [CLAUDE.md](../CLAUDE.md) and are not repeated here.
 
 ## 1. Design Decisions
 
@@ -34,7 +34,7 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 
 ```text
 ┌────────────────────────────────────┐
-│ ● Connected                [ ━━● ] │  ← Status dot + label + org subtitle; native Toggle
+│ ● Connected                [ ━━● ] │  ← Status badge + label + org subtitle; native Toggle
 │   acme · Zero Trust                │
 ├────────────────────────────────────┤
 │ [ Contextual Banner — if needed ]  │  ← Rendered ONLY in non-normal states (max 1 at a time)
@@ -44,14 +44,15 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 │ Mode              [ WARP+DoH ⌄ ]   │  ← Shown ONLY when allow_mode_switch == true
 │ Virtual Network   [ default  ⌄ ]   │  ← Shown ONLY when >1 vnet exists
 ├────────────────────────────────────┤
-│ Settings…                     Quit │  ← ⌘, and ⌘Q
+│ Settings…                       ⌘, │  ← Menu-style rows, highlighted under the pointer
+│ Quit NativeCow                  ⌘Q │
 └────────────────────────────────────┘
 ```
 
 ### Section Rules
 
 1. **Header row (always visible):**
-   - Left: semantic status dot, concise state title, muted `<organization> · Zero Trust` subtitle.
+   - Left: status badge (the glyph on a semantic colour), concise state title, muted `<organization> · Zero Trust` subtitle.
    - Right: native macOS `Toggle`. When `switch_locked == true` and connected, toggle stays **ON** and disabled. When daemon is down, toggle stays **OFF** and disabled.
 2. **Contextual banner (conditional, at most one shown):**
    If multiple conditions apply simultaneously, highest priority wins:
@@ -60,7 +61,7 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
    3. **Switch locked by org** (neutral tint, lock glyph) — `Unlock…` reveals an inline secure/code field that runs `warp-cli override unlock <CODE>`. When an override is active (`override show`), banner shows remaining override time instead.
    4. **Org auto-reconnect pending** (info tint) — live countdown if the daemon exposes remaining seconds, otherwise honest copy (`Org policy will reconnect automatically`) + `Connect Now`.
 3. **Telemetry strip (Connected only):**
-   - Collapsed (default): one monospace row `COLO · <latency> ms` on left, `<protocol> · PQ` (if `post_quantum_enabled`) + disclosure chevron on right.
+   - Collapsed (default): one row in the system font `COLO · <latency> ms` on left, `<protocol> · PQ` (if `post_quantum_enabled`) + disclosure chevron on right.
    - Expanded (on click): endpoint IP, estimated packet loss, bytes sent/received, seconds since last handshake.
    - Hidden when Disconnected or Daemon down so stale numbers never linger.
 4. **Dynamic Zero Trust controls:**
@@ -68,8 +69,10 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
    - `Virtual Network`: rendered only when `vnet` returns more than one network.
    - When neither applies (the common `team` case), this section collapses completely — zero empty space.
 5. **Footer:**
-   - Thin divider, `Settings…` (`⌘,`) on left, `Quit` (`⌘Q`) on right.
-6. **Native macOS behavior:**
+   - Inset divider, then two menu-style rows: `Settings…` (`⌘,`) and `Quit NativeCow` (`⌘Q`).
+6. **Look:**
+   - Follows the system's own menu bar panels (Wi-Fi, Focus): inset separators, rows that highlight under the pointer, no custom materials on top of the window's.
+7. **Native macOS behavior:**
    - `Esc` closes the popover.
    - Semantic colors (`primary`, `secondary`, system green/orange/red/blue) so Light, Dark, and Increase Contrast work automatically.
 
@@ -85,7 +88,11 @@ Original monochrome template glyph (minimalist cow silhouette, 18×18 pt). Never
 | 4 | **Daemon not running** | `warp-cli` IPC/socket error or binary missing | Red dot, `Daemon Stopped`, toggle OFF (disabled) | Destructive banner: `WARP daemon isn't running` + `Retry` / `Open Cloudflare WARP` |
 | 5 | **Switch locked** | `settings.switch_locked == true` | Green dot, `Connected`, toggle ON (disabled) | Neutral banner with lock icon: `Locked by organization` + `Unlock…` (inline code entry for `override unlock`) |
 | 6 | **Re-auth required** | `RegistrationMissing` / Access session expired status | Amber dot, `Sign-In Required`, toggle OFF | Warning banner: `Access session expired` + `Sign In…` |
-| 7 | **Org auto-reconnect** | `Disconnected` while org `always_on` / auto-reconnect timer active | Gray/blue dot, `Paused`, toggle OFF | Info banner: countdown (if available) or `Org policy will reconnect automatically` + `Connect Now` |
+| 7 | **Org auto-reconnect** | `Disconnected` with reason `Paused` (see note) | Gray/blue dot, `Paused`, toggle OFF | Info banner: countdown (if available) or `Org policy will reconnect automatically` + `Connect Now` |
+
+Note on row 7: `always_on` is the position of the switch (source `user_set`), not an organization policy, so it cannot signal a pending reconnect.
+The reason name `Paused` comes from the `warp-cli` binary and has not been observed live.
+The organization's timer is `auto_connect` inside the `SettingsChanged` status payload; `settings list` does not expose it.
 
 ---
 
@@ -118,17 +125,18 @@ Both notifications debounce transient wake-from-sleep / network-switch blips (~5
 
 ## 7. Settings Window (`Settings` Scene)
 
-Two standard macOS Settings tabs:
+One pane, no tabs: the window holds two switches and a read-only summary, which does not need a toolbar to navigate.
 
-### General
 - **Launch at Login** (`SMAppService.mainApp`).
-- **Notifications:** toggles for *Access sign-in required* and *Daemon stopped*.
-- **Browser sign-in:** toggle *Auto-close Cloudflare WARP after sign-in* (ON by default).
-- **Local Network Override:** button/status for `warp-cli override local-network` (kept out of the main popover).
-- **`warp-cli` path:** auto-detected default with read-only status badge and optional custom path override.
+- **Browser sign-in:** toggle *Close Cloudflare WARP after signing in* (ON by default), with a line explaining why the official app appears.
+- **Organization:** name and account type, then read-only rows from `warp-cli -j settings list`: `switch_locked`, `operation_mode`, `allow_mode_switch`, `allowed_to_leave`, split-tunnel mode and entry counts. `always_on` is not listed: it is the switch.
+- **Client:** whether `warp-cli` was found, and its path.
 
-### Policy & Diagnostics
-- Read-only organization policy table from `warp-cli -j settings list`: `organization`, `always_on`, `switch_locked`, `allow_mode_switch`, `allowed_to_leave`, `operation_mode`, split-tunnel entry counts.
+Not built yet:
+
+- **Notifications:** toggles for *Access sign-in required* and *Daemon stopped*.
+- **Local Network Override:** button/status for `warp-cli override local-network` (kept out of the main popover).
+- **`warp-cli` path:** optional custom path override.
 - Live tunnel snapshot (endpoint, colo, protocol, TLS/PQ status, handshake age).
 - **Copy Diagnostics:** copies a redacted JSON snapshot (strips account/device IDs, public keys, org name, and IPs unless user opts in) for troubleshooting.
 
