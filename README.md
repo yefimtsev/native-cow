@@ -41,7 +41,7 @@ mise run release              # Developer ID signature, notarized and stapled: .
 ```
 
 `release` needs the Developer ID certificate in the keychain and, once per Mac, a notary profile.
-`xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id SUM249566D` creates it and asks for an app-specific password.
+`xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <Team ID>` creates it and asks for an app-specific password.
 
 Run the app through the script, not the bare binary.
 `swift build` stamps the executable with the deployment target as its SDK version instead of the SDK it was built with, and AppKit picks its behaviour by that number.
@@ -79,3 +79,7 @@ Real dependencies are created in `App` only. Tests and previews pass their own.
 
 `NativeCow.xcconfig` holds the bundle id and the version; `Scripts/bundle.sh` writes `Info.plist` from it.
 The fixtures in `Tests/NativeCowKitTests/Fixtures` are real `warp-cli` output with names, IDs, keys and addresses replaced.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

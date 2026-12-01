@@ -25,7 +25,7 @@ open /Applications/NativeCow.app
 '''
 
 # Needs the Developer ID certificate in the keychain and, once per Mac, a notary profile:
-#   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id SUM249566D
+#   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <Team ID>
 [tasks.release]
 description = "Developer ID build, notarized and stapled, zipped to .build/NativeCow.zip"
 run = '''
