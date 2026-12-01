@@ -70,6 +70,11 @@ struct RecordedFixtures {
     @Test
     func override() throws {
         #expect(try WarpParser.override(fixture("override-show")) == Override())
+        let now = Date()
+        #expect(
+            try WarpParser.override(fixture("override-running"), now: now)
+                == Override(isSet: true, endsAt: now.addingTimeInterval(3596))
+        )
     }
 }
 

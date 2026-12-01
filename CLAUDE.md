@@ -19,6 +19,8 @@ NativeCow only talks to the daemon through `warp-cli`.
 - Consumer-only commands (trusted Wi-Fi, families, tunnel protocol) do not apply to `team` accounts.
 - First registration and Access re-auth need the browser flow; `warp-cli` does not cover them.
 - `override unlock <CODE>` takes the code only as an argument, so the app does not offer it: arguments show up in `ps`.
+- While an admin override runs, `override show` gives `{"set": true, "ends_in_secs": N}` and `settings list` reports `switch_locked: false`. When it ends, `switch_locked` is `true` again. In the one end recorded the tunnel was off, the lock brought it up, and statuses followed; with the tunnel already up, do not count on a status.
+- The status stream also carries objects with no `status` key when settings change. The parser skips them.
 
 ## Build
 

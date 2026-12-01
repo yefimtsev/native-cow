@@ -227,16 +227,21 @@ final class WarpStore {
         }
     }
 
-    /// An override runs out on its own, and no status says so. Its end was noted when the daemon
-    /// reported it, so the switch is locked again on time without asking the daemon.
+    /// An override runs out on its own, and no status need say so. Its end was noted when the daemon
+    /// reported it, so the switch is taken back on time. While an override runs, `settings list`
+    /// reports the switch as free, so what the organization allows afterwards is unknown until it
+    /// is read again.
     private func expectEnd(of override: Override?) {
         overrideTask?.cancel()
         guard let end = override?.endsAt else { return }
         overrideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow))
-            if !Task.isCancelled {
-                self?.update { $0.override = nil }
+            guard !Task.isCancelled, let self else { return }
+            update {
+                $0.override = nil
+                $0.policy?.switchLock = .unknown
             }
+            requestRefresh()
         }
     }
 
