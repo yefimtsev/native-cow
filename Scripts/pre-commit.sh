@@ -16,7 +16,7 @@ if [ -z "$(git diff --cached --name-only -- $CHECKED)" ]; then
 fi
 
 # The checks below read the working tree, so it has to be the tree being committed: an unstaged edit
-# or an untracked file would be checked but not committed, and there is no CI to notice later.
+# or an untracked file would be checked but not committed, and CI would only notice after the push.
 # Checked first, before anything is rewritten. Untracked files are asked for by name: a git config
 # may hide them.
 # shellcheck disable=SC2086
@@ -27,7 +27,7 @@ if [ -n "$NOT_STAGED" ]; then
     exit 1
 fi
 
-# Both tools are pinned in mise.toml so that this hook and the editor hooks apply the same rules.
+# Both tools are pinned in mise.toml so that this hook, the editor hook and CI apply the same rules.
 if ! mise exec -- swiftformat --version &> /dev/null || ! mise exec -- swiftlint version &> /dev/null; then
     echo "Error: the pinned swiftformat or swiftlint is unavailable. From the repo root, run:"
     echo "  mise trust && mise install"
@@ -45,7 +45,7 @@ if [ -n "$STAGED_SWIFT_FILES" ]; then
 fi
 
 # The whole tree, not only the staged files: a commit may change the rules and no Swift file.
-# --strict turns warnings into failures: there is no CI here to catch what a warning lets through.
+# --strict turns warnings into failures, as CI does: a warning let through here fails the push.
 echo "Running SwiftLint..."
 mise exec -- swiftlint lint --strict --quiet --config .swiftlint.yml
 

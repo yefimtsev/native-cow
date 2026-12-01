@@ -58,7 +58,9 @@ mise trust && mise run setup   # once per clone: the pinned tools and the pre-co
 
 The hook formats the staged Swift files, lints the tree with `--strict` and runs the tests.
 The checks read the working tree, so it refuses a commit while `Package.swift`, `Sources`, `Tests` or the lint configs hold anything that is not staged.
-There is no CI. This hook is the only gate.
+CI (`.github/workflows/ci.yml`) runs the same checks on every push to `master` and every pull request, for commits that never ran the hook: rebases, `--no-verify`, edits on GitHub.
+It also runs SwiftLint's analyzer rules, which find unused imports and declarations and need a full build log.
+Compiler warnings are errors in every target, so they stop both gates like a lint warning does.
 
 ## Layout
 
