@@ -18,9 +18,11 @@ Not built: notifications, Copy Diagnostics, the local-network override, a custom
 ## What has been checked
 
 Reads are tested against fixtures recorded from WARP 2026.8.2115.0 and against a live daemon.
-Commands that change the tunnel are tested against a scripted daemon only. They have not been run against a real one.
-Two daemon states were recorded live: connected and switched off. Sign-in required, paused and locked are built from reason names found in the `warp-cli` binary.
-Launch at login has not been tried with the ad-hoc signature the build script applies.
+Commands that change the tunnel are tested against a scripted daemon.
+They were also run once against a real daemon through the app's store: connect, disconnect, a virtual network change, and a mode change the organization refused.
+Recorded live: connected, switched off, switch locked by the organization, and an admin override from start to end.
+Sign-in required and paused are built from reason names found in the `warp-cli` binary.
+Launch at login registers with the ad-hoc signature and stays registered when the bundle is rebuilt at the same path.
 
 ## Requirements
 
