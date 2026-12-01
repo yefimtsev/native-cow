@@ -140,6 +140,25 @@ struct FollowingTheDaemon {
         #expect(watcher.seen.allSatisfy { $0.override?.isSet == true || !$0.toggleEnabled })
     }
 
+    /// `override show` counts whole seconds from each read, so one override read twice ends a moment apart.
+    @Test
+    func readingTheSameOverrideAgainKeepsItsEnd() async throws {
+        let store = try await daemon.followingStore()
+        daemon.override = .running
+        daemon.report(.connected)
+        await eventually("the override is shown") { store.state.override == .running }
+
+        daemon.override = Override(isSet: true, endsAt: Override.later.addingTimeInterval(0.6))
+        await store.refresh()
+        #expect(store.state.override == .running)
+
+        // A new override is a new end.
+        let renewed = Override(isSet: true, endsAt: Override.later.addingTimeInterval(60))
+        daemon.override = renewed
+        await store.refresh()
+        #expect(store.state.override == renewed)
+    }
+
     @Test
     func requestsDuringAReadShareOneFollowUpRead() async throws {
         let store = try await daemon.followingStore()

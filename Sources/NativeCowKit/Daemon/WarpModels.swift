@@ -69,6 +69,14 @@ struct Override: Equatable, Sendable {
     /// When it runs out. The daemon reports seconds left; they become a moment as the reply is
     /// read, so the app can count down and give the switch back without asking again.
     var endsAt: Date?
+
+    /// This reply, or `old` if it is the same override read again. Whole seconds counted from the
+    /// moment of each read put its end up to a second apart; keeping the known end redraws nothing.
+    func replacing(_ old: Self?) -> Self {
+        guard let old, isSet == old.isSet else { return self }
+        guard let endsAt, let oldEnd = old.endsAt else { return endsAt == old.endsAt ? old : self }
+        return abs(endsAt.timeIntervalSince(oldEnd)) < 1.5 ? old : self
+    }
 }
 
 // shortcut: assumes `operation_mode` in `settings list` uses these same tokens; only "tunnel_only" was

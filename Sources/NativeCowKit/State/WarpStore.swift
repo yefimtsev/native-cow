@@ -162,7 +162,7 @@ final class WarpStore {
             $0.policy = newPolicy ?? $0.policy
             $0.registration = newRegistration ?? $0.registration
             $0.vnets = newVnets ?? $0.vnets
-            $0.override = newOverride ?? $0.override
+            $0.override = newOverride?.replacing($0.override) ?? $0.override
             $0.stats = newStats ?? $0.stats
             // This round started after the last command finished, so what it says about the mode
             // and the network is the outcome of the user's choice, even if that is "refused".
