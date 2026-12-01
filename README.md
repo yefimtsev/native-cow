@@ -34,7 +34,12 @@ Launch at login has not been tried with the ad-hoc signature the build script ap
 ```sh
 open "$(Scripts/bundle.sh)"   # builds .build/NativeCow.app and launches it
 swift test
+mise run install              # release build into /Applications, where Launch at Login points; restarts the app
+mise run release              # Developer ID signature, notarized and stapled: .build/NativeCow.zip
 ```
+
+`release` needs the Developer ID certificate in the keychain and, once per Mac, a notary profile.
+`xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id SUM249566D` creates it and asks for an app-specific password.
 
 Run the app through the script, not the bare binary.
 `swift build` stamps the executable with the deployment target as its SDK version instead of the SDK it was built with, and AppKit picks its behaviour by that number.

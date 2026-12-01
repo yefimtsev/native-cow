@@ -2,6 +2,7 @@
 # Wraps the SwiftPM binary in NativeCow.app. SwiftPM only builds the executable, and
 # Launch at Login, notifications and LSUIElement all need a real bundle.
 # Usage: Scripts/bundle.sh [debug|release]   (prints the path of the app)
+# SIGN_IDENTITY="Developer ID Application" signs it for notarization; without it the signature is ad hoc.
 set -eu
 cd "$(dirname "$0")/.."
 config="${1:-debug}"
@@ -46,6 +47,11 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 plutil -lint "$app/Contents/Info.plist" >&2
-# Ad-hoc signature: enough to run on this Mac. Distribution needs a Developer ID and notarization.
-codesign --force --sign - "$app" >&2
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    # Notarization requires the hardened runtime and a secure timestamp.
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$app" >&2
+else
+    # Enough to run on this Mac; Launch at Login works with it too.
+    codesign --force --sign - "$app" >&2
+fi
 echo "$PWD/$app"

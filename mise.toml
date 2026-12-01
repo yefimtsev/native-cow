@@ -9,3 +9,32 @@ run = [
     "mise install",
     "ln -sf ../../Scripts/pre-commit.sh \"$(git rev-parse --git-common-dir)/hooks/pre-commit\"",
 ]
+
+# Launch at Login points at /Applications/NativeCow.app: a bundle in .build would go with the next clean.
+[tasks.install]
+description = "Build a release bundle, put it in /Applications and start it"
+run = '''
+set -eu
+app="$(Scripts/bundle.sh release)"
+# SIGTERM is a normal quit for NativeCow: it stops its warp-cli on the way out.
+pkill -x NativeCow || true
+while pgrep -x NativeCow > /dev/null; do sleep 0.2; done
+rm -rf /Applications/NativeCow.app
+ditto "$app" /Applications/NativeCow.app
+open /Applications/NativeCow.app
+'''
+
+# Needs the Developer ID certificate in the keychain and, once per Mac, a notary profile:
+#   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id SUM249566D
+[tasks.release]
+description = "Developer ID build, notarized and stapled, zipped to .build/NativeCow.zip"
+run = '''
+set -eu
+app="$(SIGN_IDENTITY="Developer ID Application" Scripts/bundle.sh release)"
+ditto -c -k --keepParent "$app" .build/NativeCow.zip
+xcrun notarytool submit .build/NativeCow.zip --keychain-profile notary --wait
+# The ticket goes into the bundle, so the app opens offline too; zip it again with the ticket in.
+xcrun stapler staple "$app"
+ditto -c -k --keepParent "$app" .build/NativeCow.zip
+echo "$PWD/.build/NativeCow.zip"
+'''
